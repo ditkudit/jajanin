@@ -1,5 +1,7 @@
 # Jajanin
 
+Lihat [panduan kirim update dan pemasangan otomatis di VM](deploy/README.md) untuk GitHub Actions, pengecekan rilis dan rollback.
+
 Aplikasi web lokal untuk pemilik UMKM kuliner dan pembeli. React dan Vite menyusun tampilan. Server Node.js menyimpan data di SQLite dan melayani aplikasi dari satu alamat. Tidak ada pembayaran atau potongan penjualan di aplikasi.
 
 ## Menjalankan di Windows
