@@ -1,0 +1,226 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { createHmac } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { ingest } from '../server/webhook.js'
+import { calculate, extract } from '../src/domain.js'
+import { openApp } from '../server/app.js'
+
+const menu = [
+  { id: 'a', name: 'Mie Ayam Bakso', aliases: ['mie ayam'] },
+  { id: 'b', name: 'Bakso' },
+  { id: 'c', name: 'Es Teh Manis', aliases: ['es teh'] },
+]
+const recipe = {
+  name: 'Rahasia',
+  portions: 10,
+  packaging: 5000,
+  operations: 5000,
+  margin: 30,
+  ingredients: [{ label: 'Bahan', cost: 30000 }],
+}
+
+test('Ekstraksi chat, nama, telepon, catatan dan nama menu terpanjang', () => {
+  const actual = extract(
+    'Nama: Dina\nKak mau dua mi ayam bakso, es teh 3 gelas\n0812 3456 7890\nCatatan: pisah es teh',
+    menu,
+  )
+  assert.deepEqual(actual, {
+    name: 'Dina',
+    phone: '081234567890',
+    note: 'pisah es teh',
+    items: [
+      { id: 'a', qty: 2 },
+      { id: 'c', qty: 3 },
+    ],
+  })
+  assert.deepEqual(extract('pesan 2x mie ayam dan 1 bakso, tambah 3 mie ayam', menu).items, [
+    { id: 'a', qty: 5 },
+    { id: 'b', qty: 1 },
+  ])
+  assert.equal(extract('jam buka?', menu).items.length, 0)
+  assert.equal(
+    extract('pesan bakso\nAlamat: Jl. Merdeka 2\nKirim jam 12\nCatatan: tanpa sambal', menu).note,
+    'Alamat: Jl. Merdeka 2 · Kirim jam 12 · tanpa sambal',
+  )
+})
+
+test('HPP per porsi, margin dan pembulatan harga', () => {
+  assert.deepEqual(calculate(recipe), { batch: 40000, hpp: 4000, suggested: 6000, profit: 2000 })
+})
+
+async function setup(t, env = {}) {
+  const server = createServer(openApp(':memory:', env))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const endpoint = 'http://127.0.0.1:' + server.address().port + '/api/'
+  return () => {
+    let cookie = ''
+    return async (path, body, code = 200, headers = {}) => {
+      const res = await fetch(endpoint + path, {
+        headers: { cookie, 'Content-Type': 'application/json', ...headers },
+        method: body ? 'POST' : 'GET',
+        body: body ? JSON.stringify(body) : undefined,
+      })
+      if (res.headers.get('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0]
+      const data = await res.json()
+      assert.equal(res.status, code, JSON.stringify(data).slice(0, 140))
+      return data
+    }
+  }
+}
+const credentials = {
+  mode: 'register',
+  name: 'Warung Siti',
+  city: 'bandung',
+  area: 'Dago',
+  username: 'siti',
+  password: 'sangataman',
+  phone: '081234567890',
+}
+const prod = { name: 'Es Teh', category: 'Minuman', price: 6000 }
+
+test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah selesai', async (t) => {
+  const client = await setup(t, { DEMO: '0' })
+  const seller = client(),
+    buyer = client(),
+    other = client()
+  await seller('access', credentials)
+  await seller('product', prod)
+  const {
+    products: [p],
+    shops: [s],
+  } = await buyer('state')
+  const payload = {
+    name: 'Pembeli',
+    shop: s.id,
+    phone: '081200003456',
+    items: [{ id: p.id, qty: 2, price: p.price }],
+  }
+  await buyer('buy', { ...payload, items: [{ ...payload.items[0], price: 1 }] }, 400)
+  const { id } = await buyer('buy', payload)
+  assert.equal((await buyer('state')).products[0].sold, 0)
+  assert.equal((await seller('dashboard')).orders[0].id, id)
+  await seller('recipe', recipe)
+  await buyer('dashboard', undefined, 401)
+  await other('access', { ...credentials, username: 'yuli' })
+  assert.equal((await other('dashboard')).recipes.length, 0)
+  assert.equal((await other('dashboard')).orders.length, 0)
+  assert.equal((await other('state')).orders.length, 0)
+  await other('status', { id, status: 'Diproses' }, 400)
+  await seller('status', { id, status: 'Diproses' })
+  await seller('status', { id, status: 'Selesai' })
+  await seller('status', { id, status: 'Selesai' }, 400)
+  assert.equal((await buyer('state')).orders[0].status, 'Selesai')
+  assert.equal((await buyer('state')).products[0].sold, 2)
+  await seller('access', { mode: 'logout' })
+  await seller('dashboard', undefined, 401)
+  await seller('access', { ...credentials, mode: 'login' })
+  assert.equal((await seller('dashboard')).recipes[0].name, recipe.name)
+})
+
+test('Verifikasi webhook dan penolakan akun yang tidak terdaftar', async (t) => {
+  const secret = 'secret'
+  const client = await setup(t, {
+    META_APP_SECRET: secret,
+    DEMO: '0',
+    META_VERIFY_TOKEN: 'token',
+    META_ACCOUNTS: JSON.stringify({ wa: 'test', ig: 'test' }),
+  })
+  const seller = client()
+  await seller('access', credentials)
+  await seller('product', prod)
+  const wa = {
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: { phone_number_id: 'wa' },
+              messages: [
+                { from: '6281212345678', id: '1', type: 'text', text: { body: 'pesan 2 es teh' } },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  }
+  await seller('meta', wa, 403)
+  const post = (body) =>
+    seller('meta', body, 200, {
+      'x-hub-signature-256':
+        'sha256=' + createHmac('sha256', secret).update(JSON.stringify(body)).digest('hex'),
+    })
+  await post(wa)
+  assert.equal((await seller('dashboard')).inbox.length, 0)
+  assert.equal(await seller('meta?hub.mode=subscribe&hub.verify_token=token&hub.challenge=123'), 123)
+})
+
+test('Draf dari kedua saluran masuk satu kali per pesan', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(
+    "CREATE TABLE shops(id TEXT,example INTEGER); INSERT INTO shops VALUES('shopA',0),('shopB',0);CREATE TABLE inbox(ref TEXT PRIMARY KEY,shop TEXT,channel TEXT,sender TEXT,body TEXT,parsed TEXT,created INTEGER)",
+  )
+  const accounts = { wa: 'shopA', ig: 'shopB' }
+  const wa = {
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: { phone_number_id: 'wa' },
+              contacts: [{ wa_id: '628129999999', profile: { name: 'Rini' } }],
+              messages: [
+                { from: '628129999999', id: '1', type: 'text', text: { body: 'pesan 2 es teh' } },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  }
+  const ig = {
+    object: 'instagram',
+    entry: [
+      {
+        id: 'ig',
+        messaging: [
+          { sender: { id: 'buLia' }, message: { mid: '1', text: 'Mau bakso 3' } },
+          { sender: { id: 'ig' }, message: { is_echo: true, mid: '2', text: 'bakso' } },
+          { sender: { id: 'Lia' }, message: { mid: '3', text: 'Halo' } },
+        ],
+      },
+    ],
+  }
+  for (const m of [wa, wa, ig, ig]) ingest(db, m, accounts, () => menu)
+  const rows = db.prepare('SELECT * FROM inbox ORDER BY shop').all()
+  assert.equal(rows.length, 2)
+  assert.deepEqual(JSON.parse(rows[0].parsed), {
+    name: 'Rini',
+    phone: '628129999999',
+    items: [{ id: 'c', qty: 2 }],
+    note: '',
+  })
+  assert.deepEqual(JSON.parse(rows[1].parsed).items, [{ id: 'b', qty: 3 }])
+  assert.equal(rows[1].channel, 'Instagram')
+  db.close()
+})
+
+test('Data contoh terpisah per sesi', async (t) => {
+  const client = await setup(t)
+  const a = client(),
+    b = client()
+  for (const call of [a, b]) await call('access', { mode: 'demo', id: 'contoh-1' })
+  await a('recipe', recipe)
+  assert.equal((await b('dashboard')).recipes.length, 0)
+  const x = await a('state')
+  const p = x.products[0]
+  const { id } = await a('record', { channel: 'Langsung', name: 'Contoh', items: [{ ...p, qty: 4 }] })
+  await a('status', { id, status: 'Batal' })
+  assert.equal((await a('state')).products[0].sold, p.sold)
+  assert.equal((await b('dashboard')).orders.length, 0)
+})

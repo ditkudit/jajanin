@@ -1,0 +1,221 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { Minus, Plus, X, Store, ShoppingBag, Check, MessageCircle } from 'lucide-react'
+import { price, total } from './domain'
+
+export async function api(path, body) {
+  const res = await fetch(
+    '/api/' + path,
+    body
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+      : {},
+  )
+  const response = await res.json()
+  if (!res.ok) throw new Error(response.error)
+  return response
+}
+export function useAction() {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function run(action) {
+    if (busy) return
+    setError('')
+    setBusy(true)
+    try {
+      await action()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return {
+    busy,
+    run,
+    error: error ? (
+      <p className="error" role="alert">
+        {error}
+      </p>
+    ) : null,
+  }
+}
+export const icons = [
+  'cooked_rice',
+  'steaming_bowl',
+  'poultry_leg',
+  'dumpling',
+  'bubble_tea',
+  'doughnut',
+  'bento_box',
+]
+export const Sticker = ({ name }) => <img className="sticker" src={'/icons/' + name + '.webp'} alt="" />
+export function Modal({ title, children, close, wide = false }) {
+  const ref = useRef()
+  useEffect(() => {
+    const d = ref.current
+    d.showModal()
+    document.body.style.overflow = 'hidden'
+    return () => {
+      d.close()
+      document.body.style.overflow = ''
+    }
+  }, [])
+  return (
+    <dialog
+      className={wide ? 'wide' : ''}
+      ref={ref}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) close()
+      }}
+    >
+      <div className="sheet">
+        <div className="spread modalHead">
+          <h2>{title}</h2>
+          <button aria-label="Tutup" className="circle" onClick={close}>
+            <X />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+export function Empty({ title, text, children, Icon = ShoppingBag }) {
+  return (
+    <section className="empty">
+      <Icon />
+      <h3>{title}</h3>
+      <p>{text}</p>
+      {children}
+    </section>
+  )
+}
+export const ItemImg = ({ p }) => (
+  <img
+    className={'foodImg' + (!p.photo ? ' blankPhoto' : '')}
+    src={p.photo || '/icons/bento_box.webp'}
+    alt={p.name}
+  />
+)
+export const Chat = ({ phone, text = 'Halo, boleh tanya soal pesanan?' }) => (
+  <a
+    href={
+      'https://wa.me/' +
+      phone.replace(/\D/g, '').replace(/^0/, '62') +
+      '?text=' +
+      encodeURIComponent(text)
+    }
+    className="secondary small"
+    target="_blank"
+    rel="noreferrer"
+  >
+    <MessageCircle size={17} />
+    WhatsApp
+  </a>
+)
+export function Quantities({ products, qty, setQty, editable }) {
+  function change(id, n) {
+    setQty({ ...qty, [id]: Math.min(999, Math.max(0, Number(n) || 0)) })
+  }
+  return (
+    <div className="menuList">
+      {products.map((p, i) => (
+        <div key={p.id} className="row menuLine">
+          <ItemImg p={p} />
+          <div className="grow">
+            {!editable && i === 0 && p.sold > 0 && <span className="best">Terlaris di lapak</span>}
+            <b>{p.name}</b>
+            <p>
+              {price(p.price)}
+              {!editable && p.sold > 0 && ' · ' + p.sold + ' terjual'}
+            </p>
+          </div>
+          {qty[p.id] ? (
+            <div className="stepper row">
+              <button
+                aria-label={'Kurangi ' + p.name}
+                type="button"
+                onClick={() => change(p.id, qty[p.id] - 1)}
+              >
+                <Minus />
+              </button>
+              <input
+                aria-label={'Jumlah ' + p.name}
+                type="number"
+                value={qty[p.id]}
+                onChange={(e) => change(p.id, Math.floor(e.target.value))}
+              />
+              <button
+                aria-label={'Tambah ' + p.name}
+                type="button"
+                onClick={() => change(p.id, qty[p.id] + 1)}
+              >
+                <Plus />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="circle add"
+              aria-label={'Tambah ' + p.name}
+              onClick={() => change(p.id, 1)}
+            >
+              <Plus />
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+export const pick = (products, qty) =>
+  products
+    .filter((p) => qty[p.id] > 0)
+    .map((p) => ({ id: p.id, name: p.name, price: p.price, qty: qty[p.id] }))
+export function Order({ order, shop, children }) {
+  const date = new Date(order.created).toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  return (
+    <article className="panel order">
+      <div className="spread">
+        <h3>
+          {shop ? (
+            <>
+              <Store size={18} /> {shop.name}
+            </>
+          ) : (
+            order.name
+          )}
+        </h3>
+        <span className={'status ' + order.status}>{order.status}</span>
+      </div>
+      <p>
+        #{order.id.slice(0, 6).toUpperCase()} · {order.channel || 'Jajanin'} · {date}
+      </p>
+      {order.phone && <p>{order.phone}</p>}
+      <div className="lines">
+        {order.items.map((i) => (
+          <div className="spread" key={i.id}>
+            <span>
+              {i.qty} × {i.name}
+            </span>
+            <b>{price(i.price * i.qty)}</b>
+          </div>
+        ))}
+      </div>
+      {order.note && <p>“{order.note}”</p>}
+      <div className="spread wrap">
+        <b>Total {price(total(order.items))}</b>
+        {children}
+      </div>
+    </article>
+  )
+}

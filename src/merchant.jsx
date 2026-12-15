@@ -1,0 +1,736 @@
+import React, { useState, useEffect } from 'react'
+import {
+  Store,
+  Plus,
+  LockKeyhole,
+  ClipboardList,
+  BookOpen,
+  Calculator,
+  LogOut,
+  Inbox,
+  Trash2,
+  Check,
+  ChevronRight,
+  ImagePlus,
+  PenLine,
+  ReceiptText,
+  ArrowRight,
+  MessageCircle,
+} from 'lucide-react'
+import { Modal, api, Empty, useAction, Order, Chat, Quantities, pick, ItemImg } from './common'
+import { extract, price, total, calculate, categories } from './domain'
+
+export function Access({ data, initialId, close, done }) {
+  const demo = data.shops.filter((s) => s.example)
+  const [mode, setMode] = useState(initialId ? 'demo' : demo.length ? 'demo' : 'login')
+  const { run, busy, error } = useAction()
+  function submit(e) {
+    e.preventDefault()
+    const values = Object.fromEntries(new FormData(e.currentTarget))
+    run(async () => {
+      await api('access', { mode, ...values })
+      await done()
+    })
+  }
+  return (
+    <Modal title="Lapak saya" close={close}>
+      <div className="tabs">
+        {[
+          ['login', 'Masuk'],
+          ['register', 'Daftar'],
+          ...(demo.length ? [['demo', 'Coba demo']] : []),
+        ].map(([k, v]) => (
+          <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>
+            {v}
+          </button>
+        ))}
+      </div>
+      <form key={mode} className="stack top" onSubmit={submit}>
+        {mode === 'demo' ? (
+          <>
+            <p>Coba catat pesanan, lihat menu terlaris, dan hitung modal dengan lapak contoh.</p>
+            <label>
+              Pilih lapak contoh
+              <select name="id" defaultValue={initialId}>
+                {demo.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} · {s.city}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="notice">Simulasi hanya terlihat di sesi browser ini. Gunakan data fiktif.</p>
+          </>
+        ) : (
+          <>
+            {mode === 'register' && (
+              <>
+                <label>
+                  Nama lapak
+                  <input name="name" required maxLength={60} placeholder="Contoh, Dapur Rina" />
+                </label>
+                <datalist id="cities">
+                  {[...new Set(data.shops.map((s) => s.city))].map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </datalist>
+                <div className="two">
+                  <label>
+                    Kota
+                    <input name="city" list="cities" required maxLength={45} placeholder="Bandung" />
+                  </label>
+                  <label>
+                    Kawasan
+                    <input name="area" required maxLength={50} placeholder="Dago" />
+                  </label>
+                </div>
+                <label>
+                  WhatsApp publik lapak
+                  <input type="tel" name="phone" required maxLength={24} placeholder="08..." />
+                </label>
+              </>
+            )}
+            <label>
+              Nama pengguna
+              <input
+                name="username"
+                required
+                autoComplete="username"
+                placeholder="Tanpa spasi"
+                maxLength={36}
+              />
+            </label>
+            <label>
+              Kata sandi
+              <input
+                name="password"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                type="password"
+                required
+                minLength={8}
+                maxLength={128}
+                placeholder="Minimal 8 karakter"
+              />
+            </label>
+          </>
+        )}
+        {error}
+        <button className="primary" disabled={busy}>
+          {mode === 'demo' ? 'Buka lapak contoh' : mode === 'login' ? 'Masuk ke lapak' : 'Daftar lapak'}{' '}
+          <ArrowRight size={18} />
+        </button>
+      </form>
+    </Modal>
+  )
+}
+
+export function Merchant({ data, go, refresh, notify, switchShop }) {
+  const shop = data.owner
+  const [dash, setDash] = useState(null)
+  const [tab, setTab] = useState('Pesanan')
+  const [modal, show] = useState(null)
+  const [filter, setFilter] = useState('Semua')
+  const { run, error, busy } = useAction()
+  const products = data.products.filter((p) => p.shop === shop.id)
+  const active = products.filter((p) => p.available)
+  const load = async () => setDash(await api('dashboard'))
+  useEffect(() => {
+    run(load)
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') load().catch(() => {})
+    }, 12000)
+    return () => clearInterval(timer)
+  }, [])
+  const close = () => show(null)
+  const after = async (text) => {
+    await Promise.all([load(), refresh()])
+    close()
+    notify(text)
+  }
+  function update(path, body, text) {
+    run(async () => {
+      await api(path, body)
+      await after(text)
+    })
+  }
+  const logout = () =>
+    run(async () => {
+      await api('access', { mode: 'logout' })
+      await refresh()
+      go('Jelajah')
+    })
+  if (!dash) return error || <p className="top">Memuat lapak…</p>
+  const open = dash.orders.filter((o) => ['Baru', 'Diproses'].includes(o.status))
+  const completed = dash.orders.filter((o) => o.finished >= Date.now() - 7 * 86400000)
+  const shown = dash.orders.filter((o) => filter === 'Semua' || o.status === filter)
+  const record = () => (active.length ? show({ type: 'record' }) : setTab('Menu'))
+  return (
+    <div className="dashboard">
+      <div className="spread wrap heading">
+        <div>
+          <h2>{shop.name}</h2>
+          <p>
+            {shop.area} · {shop.city} {shop.example ? '· Lapak contoh' : ''}
+          </p>
+        </div>
+        <div className="row wrap">
+          {!!shop.example && (
+            <button className="secondary" onClick={switchShop}>
+              Ganti / daftar
+            </button>
+          )}
+          <button className="secondary" onClick={logout}>
+            <LogOut />
+            Keluar
+          </button>
+          <button className="primary" onClick={record}>
+            <Plus />
+            Catat pesanan
+          </button>
+        </div>
+      </div>
+      <div className="stats">
+        <div>
+          <p>Pesanan aktif</p>
+          <h2>{open.length}</h2>
+        </div>
+        <div>
+          <p>Omzet 7 hari</p>
+          <h2>{price(completed.reduce((n, o) => n + total(o.items), 0))}</h2>
+        </div>
+        <div>
+          <p>Menu terlaris</p>
+          <h3>{products[0]?.sold ? products[0].name : 'Belum ada'}</h3>
+        </div>
+      </div>
+      <div className="tabs top">
+        {[
+          ['Pesanan', ClipboardList],
+          ['Chat masuk', Inbox],
+          ['Menu', BookOpen],
+          ['Kalkulator HPP', Calculator],
+        ].map(([name, Icon]) => (
+          <button key={name} className={name === tab ? 'on' : ''} onClick={() => setTab(name)}>
+            <Icon />
+            {name}
+            {name === 'Chat masuk' && !!dash.inbox.length && ' (' + dash.inbox.length + ')'}
+          </button>
+        ))}
+      </div>
+      {error}
+      {tab === 'Pesanan' && (
+        <>
+          <div className="spread wrap heading">
+            <h3>Catatan pesanan</h3>
+            <select
+              aria-label="Status pesanan"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            >
+              {['Semua', 'Baru', 'Diproses', 'Selesai', 'Batal'].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+          {shown.length ? (
+            <div className="orderGrid">
+              {shown.map((o) => (
+                <Order key={o.id} order={o}>
+                  <div className="row wrap">
+                    {o.phone && !shop.example && <Chat phone={o.phone} />}
+                    {['Baru', 'Diproses'].includes(o.status) && (
+                      <>
+                        <button
+                          disabled={busy}
+                          className="link"
+                          onClick={() => show({ type: 'cancel', order: o })}
+                        >
+                          Batalkan
+                        </button>
+                        <button
+                          disabled={busy}
+                          className="primary small"
+                          onClick={() =>
+                            update(
+                              'status',
+                              { id: o.id, status: o.status === 'Baru' ? 'Diproses' : 'Selesai' },
+                              'Status diperbarui',
+                            )
+                          }
+                        >
+                          {o.status === 'Baru' ? 'Proses' : 'Selesaikan'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </Order>
+              ))}
+            </div>
+          ) : (
+            <Empty
+              Icon={ReceiptText}
+              title={filter === 'Semua' ? 'Belum ada pesanan' : 'Belum ada pesanan dengan status ini'}
+              text={
+                active.length
+                  ? 'Tempel chat WhatsApp atau Instagram untuk mengisi pesanan otomatis.'
+                  : 'Tambahkan menu yang bisa dipesan pelanggan.'
+              }
+            >
+              <button className="primary" onClick={record}>
+                {active.length ? 'Catat pesanan' : 'Kelola menu'}
+              </button>
+            </Empty>
+          )}
+        </>
+      )}
+      {tab === 'Chat masuk' && (
+        <>
+          <div className="spread heading wrap">
+            <h3>Draf pesanan dari chat</h3>
+            <button className="secondary" onClick={record}>
+              <Plus />
+              Tempel chat
+            </button>
+          </div>
+          <p className="notice">
+            {dash.configured
+              ? 'Konfigurasi webhook Meta terpasang. Periksa isi draf sebelum menyimpannya.'
+              : 'WhatsApp dan Instagram belum terhubung. Tempel chat untuk mengisi pesanan secara otomatis.'}
+            {!shop.example && (
+              <>
+                <br />
+                ID lapak untuk pengaturan Meta <code>{shop.id}</code>
+              </>
+            )}
+          </p>
+          {dash.inbox.map((m) => (
+            <div className="panel top stack" key={m.ref}>
+              <b>
+                {m.channel} · {m.sender}
+              </b>
+              <p>{m.body}</p>
+              <div className="row">
+                <button className="primary small" onClick={() => show({ type: 'record', message: m })}>
+                  Periksa draf
+                </button>
+                <button
+                  className="secondary small"
+                  onClick={() => update('dismiss', { ref: m.ref }, 'Draf diabaikan')}
+                >
+                  Abaikan
+                </button>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+      {tab === 'Menu' && (
+        <>
+          <div className="spread wrap heading">
+            <div>
+              <h3>Menu lapak</h3>
+              <p>Diurutkan dari porsi terjual selama 7 hari.</p>
+            </div>
+            {shop.example ? (
+              <button className="secondary" onClick={switchShop}>
+                Daftar untuk buat menu
+              </button>
+            ) : (
+              <button className="primary" onClick={() => show({ type: 'product' })}>
+                <Plus />
+                Tambah menu
+              </button>
+            )}
+          </div>
+          {shop.example ? (
+            <p className="notice">
+              Menu contoh tetap. Angka penjualan mencakup data contoh dan pesanan selesai dari sesi ini.
+            </p>
+          ) : null}
+          {products.map((p, i) => (
+            <article key={p.id} className="row menuLine wrap">
+              <b>#{i + 1}</b>
+              <ItemImg p={p} />
+              <div className="grow">
+                <b>{p.name}</b>
+                <p>
+                  {price(p.price)} · {p.sold} terjual
+                </p>
+              </div>
+              {!shop.example ? (
+                <div className="row">
+                  <button
+                    className="secondary small"
+                    onClick={() => show({ type: 'product', product: p })}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    className="secondary small"
+                    onClick={() => update('product', { id: p.id, toggle: true }, 'Ketersediaan diubah')}
+                  >
+                    {p.available ? 'Tandai habis' : 'Aktifkan'}
+                  </button>
+                </div>
+              ) : null}
+            </article>
+          ))}
+        </>
+      )}
+      {tab === 'Kalkulator HPP' && <CalculatorTab recipes={dash.recipes} after={after} />}
+      {modal?.type === 'record' && (
+        <Record {...{ close, after }} products={active} message={modal.message} />
+      )}
+      {modal?.type === 'product' && <Product {...{ close, after }} product={modal.product} />}
+      {modal?.type === 'cancel' && (
+        <Modal title="Batalkan pesanan?" close={close}>
+          <div className="stack">
+            <p>Pesanan {modal.order.name} tidak bisa diproses kembali setelah dibatalkan.</p>
+            <button
+              className="primary"
+              onClick={() =>
+                update('status', { id: modal.order.id, status: 'Batal' }, 'Pesanan dibatalkan')
+              }
+            >
+              Ya, batalkan
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function Record({ products, message, close, after }) {
+  const [channel, setChannel] = useState(message?.channel || 'WhatsApp')
+  const [raw, setRaw] = useState(message?.body || '')
+  const [form, setForm] = useState(message?.parsed || { name: '', phone: '', note: '' })
+  const [qty, setQty] = useState(
+    Object.fromEntries((message?.parsed.items || []).map((i) => [i.id, i.qty])),
+  )
+  const [review, setReview] = useState(!!message)
+  const { busy, run, error } = useAction()
+  const items = pick(products, qty)
+  const input = (name, label, placeholder, max) => (
+    <label>
+      {label}
+      <input
+        value={form[name] || ''}
+        placeholder={placeholder}
+        maxLength={max}
+        onChange={(e) => setForm({ ...form, [name]: e.target.value })}
+      />
+    </label>
+  )
+  const parse = (text) => {
+    setRaw(text)
+    const result = extract(text, products)
+    setForm(result)
+    setQty(Object.fromEntries(result.items.map((i) => [i.id, i.qty])))
+    setReview(true)
+  }
+  const save = () =>
+    run(async () => {
+      await api('record', {
+        ...form,
+        name: form.name.trim() || 'Pelanggan',
+        channel,
+        items,
+        ref: message?.ref,
+      })
+      await after('Pesanan berhasil dicatat')
+    })
+  return (
+    <Modal title="Catat pesanan" close={close}>
+      <div className="stack">
+        {!message && (
+          <div className="tabs">
+            {['WhatsApp', 'Instagram', 'Langsung'].map((c) => (
+              <button key={c} className={channel === c ? 'on' : ''} onClick={() => setChannel(c)}>
+                {c}
+              </button>
+            ))}
+          </div>
+        )}
+        {channel !== 'Langsung' && (
+          <>
+            <label>
+              {message ? 'Pesan ' + channel : 'Tempel chat ' + channel}
+              <textarea
+                placeholder="Kak, saya mau pesan 2 ayam geprek dan 1 es teh..."
+                rows="4"
+                value={raw}
+                maxLength={4000}
+                onChange={(e) => parse(e.target.value)}
+              />
+            </label>
+            {!message && (
+              <button
+                className="link"
+                onClick={() =>
+                  parse(
+                    'Nama: Rara\nKak pesan ' +
+                      products
+                        .slice(0, 2)
+                        .map((p, i) => 2 - i + ' ' + p.name)
+                        .join(' dan ') +
+                      '.\nCatatan: Ambil jam 12 siang',
+                  )
+                }
+              >
+                Pakai contoh chat
+              </button>
+            )}
+            {review && (
+              <p className="notice">
+                {items.length
+                  ? items.length + ' menu dikenali. Cek jumlah, nama, dan catatan sebelum menyimpan.'
+                  : 'Tidak ada menu yang cocok. Pilih menu secara manual di bawah.'}
+              </p>
+            )}
+          </>
+        )}
+        <div className="two">
+          {input('name', 'Nama pemesan', 'Pelanggan', 80)}
+          {input('phone', 'WhatsApp', 'Opsional', 32)}
+        </div>
+        {input('note', 'Catatan', 'Permintaan khusus, alamat, atau waktu ambil', 700)}
+        <Quantities {...{ products, qty, setQty }} editable />
+        {error}
+        <button className="primary" disabled={busy || !items.length} onClick={save}>
+          Simpan pesanan · {price(total(items))}
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+const newRecipe = () => ({
+  name: '',
+  ingredients: [{ label: '', cost: '' }],
+  operations: '',
+  packaging: '',
+  portions: 1,
+  margin: 30,
+})
+function CalculatorTab({ recipes, after }) {
+  const [form, set] = useState(newRecipe)
+  const { busy, run, error } = useAction()
+  const result = calculate(form)
+  const number = (prop, label, min = 0, max = 1e9) => (
+    <label>
+      {label}
+      <input
+        type="number"
+        min={min}
+        max={max}
+        placeholder="0"
+        required={min > 0}
+        value={form[prop]}
+        onChange={(e) => set({ ...form, [prop]: e.target.value })}
+      />
+    </label>
+  )
+  const change = (i, value) =>
+    set({
+      ...form,
+      ingredients: form.ingredients.map((row, j) => (i === j ? { ...row, ...value } : row)),
+    })
+  const save = (e) => {
+    e.preventDefault()
+    run(async () => {
+      await api('recipe', {
+        ...form,
+        ingredients: form.ingredients.map((row) => ({ ...row, cost: +row.cost })),
+        operations: +form.operations,
+        packaging: +form.packaging,
+        portions: +form.portions,
+        margin: +form.margin,
+      })
+      await after('Hitungan tersimpan di lapak')
+      set(newRecipe())
+    })
+  }
+  return (
+    <section className="calc top">
+      <form className="panel stack" onSubmit={save}>
+        <div className="spread">
+          <h3>Hitung HPP menu</h3>
+          <button type="button" className="link" onClick={() => set(newRecipe())}>
+            <Plus />
+            Baru
+          </button>
+        </div>
+        <p>Masukkan total biaya untuk sekali produksi dalam rupiah.</p>
+        <label>
+          Nama menu
+          <input
+            required
+            placeholder="Contoh, risol mayo"
+            maxLength={80}
+            value={form.name}
+            onChange={(e) => set({ ...form, name: e.target.value })}
+          />
+        </label>
+        <b>Bahan baku</b>
+        {form.ingredients.map((r, i) => (
+          <div className="row" key={i}>
+            <input
+              aria-label={'Bahan ' + (i + 1)}
+              value={r.label}
+              required
+              placeholder="Nama bahan"
+              maxLength={80}
+              onChange={(e) => change(i, { label: e.target.value })}
+            />
+            <input
+              type="number"
+              min="0"
+              max="1000000000"
+              placeholder="Biaya (Rp)"
+              aria-label={'Biaya ' + (i + 1)}
+              value={r.cost}
+              onChange={(e) => change(i, { cost: e.target.value })}
+              required
+            />
+            <button
+              type="button"
+              className="circle"
+              disabled={form.ingredients.length === 1}
+              aria-label="Hapus bahan"
+              onClick={() => set({ ...form, ingredients: form.ingredients.filter((_, j) => i !== j) })}
+            >
+              <Trash2 />
+            </button>
+          </div>
+        ))}
+        <button
+          className="link"
+          type="button"
+          onClick={() => set({ ...form, ingredients: [...form.ingredients, { label: '', cost: '' }] })}
+        >
+          <Plus />
+          Tambah bahan
+        </button>
+        <div className="two">
+          {number('packaging', 'Total kemasan')}
+          {number('operations', 'Upah, gas, biaya lain')}
+          {number('portions', 'Jumlah porsi', 1, 100000)}
+          {number('margin', 'Target margin (%)', 0, 99)}
+        </div>
+        {error}
+        <button className="primary" disabled={busy || !result.batch}>
+          Simpan hitungan
+        </button>
+      </form>
+      <div className="stack">
+        <div className="panel stack estimate">
+          <div className="row">
+            <LockKeyhole size={18} />
+            Pribadi · Khusus pemilik lapak
+          </div>
+          <div className="spread">
+            Modal produksi<b>{price(result.batch)}</b>
+          </div>
+          <div className="spread">
+            HPP per porsi<b>{price(result.hpp)}</b>
+          </div>
+          <div>
+            <p>Saran harga jual per porsi</p>
+            <h2>{price(result.suggested)}</h2>
+          </div>
+          <div className="spread">
+            Estimasi laba per porsi<b>{price(result.profit)}</b>
+          </div>
+          <p>Harga memakai margin dari harga jual dan dibulatkan naik ke kelipatan Rp500.</p>
+        </div>
+        <div className="panel">
+          <h3>Hitungan tersimpan</h3>
+          {recipes.map((r) => (
+            <button className="choice" key={r.id} onClick={() => set(r)}>
+              {r.name}
+              <ChevronRight />
+            </button>
+          ))}
+          {!recipes.length && <p className="top">Hitungan yang kamu simpan muncul di sini.</p>}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Product({ product, close, after }) {
+  const { busy, run, error } = useAction()
+  const [photo, setPhoto] = useState(product?.photo || '')
+  function choose(e) {
+    const file = e.target.files[0]
+    if (!file) return
+    run(async () => {
+      const image = await createImageBitmap(file)
+      const canvas = document.createElement('canvas')
+      const scale = Math.min(1, 920 / Math.max(image.width, image.height))
+      canvas.width = image.width * scale
+      canvas.height = image.height * scale
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+      setPhoto(canvas.toDataURL('image/webp', 0.8))
+      image.close()
+    })
+  }
+  const submit = (e) => {
+    e.preventDefault()
+    const values = Object.fromEntries(new FormData(e.currentTarget))
+    run(async () => {
+      await api('product', { ...values, id: product?.id, price: Number(values.price), photo })
+      await after('Menu disimpan')
+    })
+  }
+  return (
+    <Modal title={product ? 'Edit menu' : 'Tambah menu'} close={close}>
+      <form className="stack" onSubmit={submit}>
+        <label>
+          Nama menu
+          <input required maxLength={72} name="name" defaultValue={product?.name} />
+        </label>
+        <div className="two">
+          <label>
+            Harga jual (Rp)
+            <input
+              required
+              type="number"
+              name="price"
+              min={1}
+              max={100000000}
+              defaultValue={product?.price}
+            />
+          </label>
+          <label>
+            Kategori
+            <select name="category" defaultValue={product?.category}>
+              {categories.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label>
+          Sebutan lain di chat
+          <input
+            name="keywords"
+            maxLength={240}
+            placeholder="Contoh, nasgor, nasi goreng"
+            defaultValue={product?.aliases.join(',')}
+          />
+        </label>
+        <label>
+          Foto menu
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={choose} />
+        </label>
+        {photo && <img className="preview" alt="Pratinjau menu" src={photo} />}
+        {error}
+        <button className="primary" disabled={busy}>
+          Simpan menu
+        </button>
+      </form>
+    </Modal>
+  )
+}

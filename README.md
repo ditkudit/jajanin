@@ -1,0 +1,58 @@
+# Jajanin
+
+Aplikasi web lokal untuk pemilik UMKM kuliner dan pembeli. React dan Vite menyusun tampilan. Server Node.js menyimpan data di SQLite dan melayani aplikasi dari satu alamat. Tidak ada pembayaran atau potongan penjualan di aplikasi.
+
+## Menjalankan di Windows
+
+Gunakan Node.js 24 LTS atau 26 dan jalankan perintah dari folder proyek. Versi yang diuji adalah 26.13.1.
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+npm.cmd start
+```
+
+Buka [Jajanin di komputer ini](http://127.0.0.1:4173). Untuk menjalankan ulang hasil build yang sudah tersedia cukup gunakan `npm.cmd start`. Jika port sedang dipakai Jajanin, langsung buka tautan tersebut. Gunakan Ctrl+C untuk menghentikan server yang berjalan di terminal. Setelah menyunting kode, jalankan `npm.cmd run dev` untuk membangun ulang dan menjalankan server.
+
+## Coba dalam tiga menit
+
+1. Di Bandung, buka Ayam Geprek Sambal Bawang, tambah Es Teh Manis, lalu buat pesanan atas nama contoh. Totalnya Rp23.000. Statusnya muncul di **Pesanan**.
+2. Pilih **Buka lapak contoh** dan buka Geprek Bu Tini. Tekan **Proses** lalu **Selesaikan**. Cek omzet dan urutan di **Menu**. Pesanan batal tidak ikut dihitung.
+3. Pilih **Catat pesanan**, pilih WhatsApp atau Instagram, lalu tekan **Pakai contoh chat** atau tempel pesan berikut.
+
+```text
+Nama: Rara
+Kak, pesan dua ayam geprek dan 1 es teh
+Catatan: Sambal terpisah
+Ambil jam 12
+```
+
+Periksa jumlah dan total Rp41.000. Simpan setelah benar. Untuk pembeli yang datang langsung gunakan tab **Langsung**. Pencocokan memakai nama menu dan sebutan lain yang ditentukan pemilik. Angka, beberapa bilangan dalam huruf, nama, nomor WhatsApp dan instruksi berlabel bisa dikenali. Teks bebas, perubahan pesanan, negasi dan percakapan terpecah perlu diperiksa manual. Pesan tempel diproses di browser. Saat disimpan, data formulir dikirim ke server lokal.
+
+4. Buka **Kalkulator HPP**. Masukkan bahan Rp30.000, kemasan Rp5.000, biaya lain Rp5.000 dan hasil 10 porsi. HPP per porsi Rp4.000. Pada margin 30%, harga yang disarankan Rp6.000. Rumusnya HPP dibagi satu dikurangi margin, kemudian dibulatkan ke atas ke kelipatan Rp500. Hitungan tersimpan terpisah dari menu yang dijual.
+5. Untuk mencoba lapak sendiri, pilih **Lapak Saya** lalu **Daftar**. Gunakan nomor usaha yang boleh diketahui pelanggan. Tambah foto, harga, kategori dan sebutan lain di **Menu**. Untuk simulasi dua pengguna, buka browser lain pada komputer yang sama. Pesanan baru masuk ke dasbor dalam sekitar 12 detik. Tautan WhatsApp hanya muncul untuk lapak terdaftar. Pengambilan dan pembayaran disepakati langsung.
+
+## Data dan ranking
+
+- Nama, lokasi dan angka awal lapak contoh bersifat fiktif. Contoh tersedia untuk Bandung, Jakarta dan Surabaya. Kota lain muncul saat ada pendaftaran. Jangan gunakan data pribadi untuk demo.
+- Angka awal ini tetap, ditambah porsi pesanan contoh yang diselesaikan selama tujuh hari terakhir dalam sesi browser yang sama. Omzet dihitung hanya dari transaksi selesai yang benar-benar dicatat.
+- Untuk lapak terdaftar, jumlah porsi memakai pesanan selesai selama 168 jam terakhir. Daftar kota menampilkan menu yang tersedia dan mengurutkan lapak berdasarkan penjualan menu yang tersedia. Istilah viral berarti laris dalam periode tersebut. Belum ada verifikasi keaslian transaksi, pengukuran pertumbuhan atau sinyal dari media sosial.
+- Untuk menonaktifkan katalog contoh, salin `.env.example` ke `.env`, setel `DEMO=0` lalu jalankan ulang server. Gunakan database terpisah untuk uji coba dan usaha sesungguhnya.
+- Database berada di `data/jajanin.sqlite`. Hentikan server sebelum menyalin folder data untuk cadangan. Jangan unggah database atau `.env` ke repositori publik.
+- Riwayat pembeli menggunakan cookie sesi selama 30 hari. Favorit dan kota disimpan di browser. Keranjang berlaku selama halaman tetap terbuka. Keluar dari akun penjual setelah menggunakan perangkat bersama. Kata sandi di-hash dengan scrypt. HPP dan detail pesanan penjual dibatasi menurut lapak, tetapi file SQLite di komputer tidak dienkripsi oleh aplikasi.
+
+## Menerima pesan otomatis
+
+Penerima webhook tersedia di `/api/meta`. Mode lokal belum terhubung ke akun Meta mana pun. Gunakan [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/) dan [Instagram Messaging](https://developers.facebook.com/docs/instagram-platform/) dengan akun bisnis atau profesional yang memenuhi persyaratan Meta. Aplikasi ini tidak mengakses chat pribadi maupun riwayat lama.
+
+1. Daftar sebagai pemilik, tambahkan menu, lalu ambil ID lapak di tab **Chat masuk**.
+2. Siapkan server dengan URL HTTPS yang dapat dijangkau Meta. Server Node mendengarkan di 127.0.0.1 dan dapat ditempatkan di belakang reverse proxy yang meneruskan header Host serta isi asli permintaan. Aktifkan `SECURE_COOKIE=1` untuk HTTPS.
+3. Isi `META_APP_SECRET` dan `META_VERIFY_TOKEN` secara privat di server. Isi `META_ACCOUNTS` dengan objek JSON yang memetakan ID nomor WhatsApp Business dan ID akun Instagram ke ID lapak. Contoh format `{"123456789":"id-lapak-a","987654321":"id-lapak-b"}`. Hanya satu app secret didukung per server.
+4. Jalankan ulang server. Daftarkan URL HTTPS dengan jalur `/api/meta` dan token verifikasi yang sama di Meta. Aktifkan langganan pesan untuk akun terkait, izin yang diperlukan, dan peninjauan aplikasi sesuai status akun.
+5. Uji pesan teks dan cek draf di **Chat masuk**. Permintaan POST harus memiliki tanda tangan HMAC SHA-256 yang sesuai. ID pesan dipakai untuk menangani pengiriman berulang. Pesan yang memuat menu atau kata terkait pemesanan masuk sebagai draf. Selesaikan pemeriksaan sebelum menyimpan. Isi asli draf dihapus saat disimpan atau diabaikan.
+
+Integrasi telah diuji dengan contoh payload lokal. Pengiriman dari akun Meta sungguhan tetap perlu diuji setelah penyiapan. Lampiran, pesan suara dan balasan otomatis belum didukung. Sebelum layanan dibuka untuk umum, siapkan verifikasi pemilik, pemulihan akun, pembatasan trafik, kebijakan retensi dan penghapusan data, persetujuan pelanggan, serta pemeriksaan manipulasi ranking. Biaya pihak ketiga mengikuti ketentuan masing-masing penyedia.
+
+## Pengujian dan aset
+
+Jalankan `npm.cmd test` untuk pengujian fungsi dan API menggunakan database sementara. Jalankan `npm.cmd run build` sebelum uji tampilan. Sumber foto, nama fotografer, perubahan dan lisensi tersedia di [kredit](public/credits.txt). Ikon kategori memakai [lisensi Microsoft Fluent Emoji](public/icons/license.txt). Ilustrasi gerobak dan logo berupa SVG lokal.
