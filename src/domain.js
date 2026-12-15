@@ -7,6 +7,7 @@ export const pages = {
   '/pesanan': { page: 'Pesanan' },
   '/akun': { page: 'Akun pembeli' },
   '/lapak': { page: 'Lapak Saya', tab: 'Pesanan' },
+  '/lapak/laporan': { page: 'Lapak Saya', tab: 'Laporan' },
   '/lapak/chat': { page: 'Lapak Saya', tab: 'Chat masuk' },
   '/lapak/katalog': { page: 'Lapak Saya', tab: 'Katalog' },
   '/lapak/hpp': { page: 'Lapak Saya', tab: 'Kalkulator HPP' },
