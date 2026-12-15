@@ -40,6 +40,34 @@ const shot = async (name) => {
   await p.waitForTimeout(800)
   await p.screenshot({ path: '.work/' + name + '.png' })
 }
+async function checkProductMotion() {
+  const cards = p.locator('.card')
+  const delay = await cards.evaluateAll((nodes) =>
+    nodes.map((node) => getComputedStyle(node).animationDelay),
+  )
+  assert.deepEqual(delay, ['0s', '0.055s', '0.11s', '0.165s'])
+  await click('Lihat semua')
+  assert.ok((await cards.count()) > 4)
+  await cards.last().scrollIntoViewIfNeeded()
+  await p.locator('.card:last-child[data-motion="enter"]').waitFor()
+  await click('Ringkas')
+  await click('Mi & Bakso')
+  assert.equal(await p.locator('.product').first().innerText(), 'Mie Ayam Bakso')
+  await click('Reset')
+  assert.equal(await cards.count(), 4)
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await click('Mi & Bakso')
+  await click('Reset')
+  assert.ok(
+    await cards.evaluateAll((nodes) =>
+      nodes.every(
+        (node) =>
+          getComputedStyle(node).opacity === '1' && !node.getAnimations({ subtree: true }).length,
+      ),
+    ),
+  )
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+}
 p.setDefaultTimeout(12000)
 p.setDefaultNavigationTimeout(30000)
 const errors = []
@@ -53,6 +81,7 @@ try {
     await p.goto(url, { waitUntil: 'load' })
     await p.locator('.card').first().waitFor()
     await shot('p' + width)
+    if (width === 390) await checkProductMotion()
     assert.ok(
       await p.evaluate(
         () =>

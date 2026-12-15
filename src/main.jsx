@@ -46,6 +46,7 @@ import {
 } from './common'
 import { categories, services, normalize, price, total, pages, pagePath } from './domain'
 import { Access, Merchant } from './merchant'
+import { ProductGrid } from './product-grid'
 import { Receipt, ReceiptButton } from './reports'
 import '@fontsource-variable/nunito'
 import '@fontsource-variable/plus-jakarta-sans'
@@ -340,6 +341,7 @@ function App() {
                 {['', ...(service ? services : categories)].map((c, i) => (
                   <button
                     key={c}
+                    aria-pressed={cat === c}
                     className={'chip ' + (cat === c ? 'active' : '')}
                     onClick={() => {
                       setCat(c)
@@ -397,7 +399,11 @@ function App() {
                   </button>
                 ) : (
                   matches.length > 4 && (
-                    <button className="link" onClick={() => setAll(!all)}>
+                    <button
+                      className="link expandProducts"
+                      aria-expanded={all}
+                      onClick={() => setAll(!all)}
+                    >
                       {all ? 'Ringkas' : 'Lihat semua'} <ArrowRight />
                     </button>
                   )
@@ -409,16 +415,12 @@ function App() {
               </p>
             )}
             {visible.length ? (
-              <div className="cards">
+              <ProductGrid>
                 {visible.map((p, i) => {
                   const shop = getShop(data, p.shop),
                     fav = favorites.includes(p.id)
                   return (
-                    <article
-                      className="card"
-                      key={p.id}
-                      style={{ animationDelay: Math.min(i, 3) * 50 + 'ms' }}
-                    >
+                    <article className="card" key={p.id}>
                       <button
                         className="cover"
                         onClick={() => open(shop, p)}
@@ -426,7 +428,7 @@ function App() {
                       >
                         <ItemImg p={p} />
                         {!favPage && filters.sort === 'sold' && p.sold > 0 && (
-                          <span className="rank">
+                          <span className="rank" key={i}>
                             <TrendingUp size={16} />#{i + 1}
                           </span>
                         )}
@@ -435,7 +437,16 @@ function App() {
                         className={'heart ' + (fav ? 'liked' : '')}
                         aria-pressed={fav}
                         aria-label={'Favorit ' + p.name}
-                        onClick={() => toggle(p.id)}
+                        onClick={(event) => {
+                          if (!fav && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+                            event.currentTarget
+                              .querySelector('svg')
+                              .animate?.(
+                                { scale: ['0.8', '1.28', '0.94', '1'] },
+                                { duration: 380, easing: 'ease-out' },
+                              )
+                          toggle(p.id)
+                        }}
                       >
                         <Heart fill={fav ? 'currentColor' : 'none'} />
                       </button>
@@ -472,7 +483,7 @@ function App() {
                     </article>
                   )
                 })}
-              </div>
+              </ProductGrid>
             ) : (
               <Empty
                 Icon={favPage ? Heart : Search}
