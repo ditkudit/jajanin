@@ -73,7 +73,12 @@ async function setup(t, env = {}) {
 const credentials = {
   mode: 'register',
   name: 'Warung Siti',
-  city: 'bandung',
+  city: 'Bandung',
+  province: 'Jawa Barat',
+  kind: 'Makanan',
+  lat: -6.9,
+  lng: 107.62,
+  address: 'Jl. Uji 1',
   area: 'Dago',
   username: 'siti',
   password: 'sangataman',
@@ -98,8 +103,31 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
     phone: '081200003456',
     items: [{ id: p.id, qty: 2, price: p.price }],
   }
+  await buyer('buy', payload, 401)
+  const account = { mode: 'register', phone: '081200003456', name: 'Citra', password: 'contoh12345' }
+  await buyer('buyer', account)
   await buyer('buy', { ...payload, items: [{ ...payload.items[0], price: 1 }] }, 400)
-  const { id } = await buyer('buy', payload)
+  const { id } = await buyer('buy', { ...payload, name: 'Nama lain', phone: '081200003400' })
+  await buyer('buy', payload, 409)
+  const code = (await buyer('state')).orders[0].code
+  assert.match(code, /^\d{6}$/)
+  const entry = (await seller('dashboard')).orders[0]
+  assert.equal(entry.name, 'Citra')
+  assert.equal(entry.phone, '6281200003456')
+  assert.equal(entry.pending, 1)
+  assert.ok(!Object.hasOwn(entry, 'code'))
+  await seller('status', { id, status: 'Diproses', code: '000000' }, 400)
+  await buyer('chat', { order: id, side: 'buyer', body: 'Halo' })
+  await other('chat?order=' + id + '&side=seller', undefined, 403)
+  await other('chat', { order: id, side: 'buyer', body: 'Halo' }, 403)
+  await buyer('chat?order=' + id + '&side=seller', undefined, 403)
+  assert.equal((await seller('dashboard')).orders[0].unread, 1)
+  assert.equal((await seller('chat?order=' + id + '&side=seller'))[0].body, 'Halo')
+  await seller('chat', { order: id, side: 'seller', body: 'Selamat pagi' })
+  assert.equal((await buyer('state')).orders[0].unread, 1)
+  await buyer('buyer', { mode: 'logout' })
+  assert.equal((await buyer('state')).orders.length, 0)
+  await buyer('buyer', { ...account, mode: 'login' })
   assert.equal((await buyer('state')).products[0].sold, 0)
   assert.equal((await seller('dashboard')).orders[0].id, id)
   await seller('recipe', recipe)
@@ -109,11 +137,17 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   assert.equal((await other('dashboard')).orders.length, 0)
   assert.equal((await other('state')).orders.length, 0)
   await other('status', { id, status: 'Diproses' }, 400)
-  await seller('status', { id, status: 'Diproses' })
+  await seller('status', { id, status: 'Diproses', code })
   await seller('status', { id, status: 'Selesai' })
   await seller('status', { id, status: 'Selesai' }, 400)
   assert.equal((await buyer('state')).orders[0].status, 'Selesai')
   assert.equal((await buyer('state')).products[0].sold, 2)
+  await buyer('chat', { order: id, side: 'buyer', body: 'Sudah' }, 400)
+  const repeat = await buyer('buy', payload)
+  assert.equal((await buyer('state')).orders[0].code, null)
+  await other('cancel', { id: repeat.id }, 401)
+  await buyer('cancel', { id: repeat.id })
+  assert.equal((await buyer('state')).orders[0].status, 'Batal')
   await seller('access', { mode: 'logout' })
   await seller('dashboard', undefined, 401)
   await seller('access', { ...credentials, mode: 'login' })
@@ -223,4 +257,32 @@ test('Data contoh terpisah per sesi', async (t) => {
   await a('status', { id, status: 'Batal' })
   assert.equal((await a('state')).products[0].sold, p.sold)
   assert.equal((await b('dashboard')).orders.length, 0)
+})
+test('Validasi katalog jasa, lokasi, profil dan batas akses', async (t) => {
+  const client = await setup(t, { DEMO: '0' })
+  const merchant = client()
+  const profile = { ...credentials, province: 'Lampung', kind: 'Jasa', lat: -5.41, lng: 105.2 }
+  await merchant('access', profile, 400)
+  await merchant('access', { ...profile, city: 'Metro', lat: 78 }, 400)
+  await merchant('access', { ...profile, city: 'Metro' })
+  await merchant('product', prod, 400)
+  const item = {
+    name: 'Cuci sepatu',
+    price: 35000,
+    category: 'Cuci sepatu',
+    unit: 'pasang',
+    duration: '2 hari',
+    description: 'Cuci dan kering',
+  }
+  await merchant('product', { ...item, photo: 'data:image/webp;base64,ZWVl' }, 400)
+  await merchant('product', item)
+  await merchant('profile', { ...profile, city: 'Bandar Lampung' })
+  const state = await client()('state')
+  assert.equal(state.shops[0].city, 'Bandar Lampung')
+  assert.equal(state.products[0].description, item.description)
+  await client()('profile', { ...profile, city: 'Metro' }, 403)
+  await merchant('profile', { ...profile, city: 'Metro', kind: 'Makanan' }, 400)
+  await merchant('profile', { ...profile, city: 'Metro' }, 403, {
+    origin: 'https://bukan-situs.invalid',
+  })
 })

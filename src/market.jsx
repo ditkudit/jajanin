@@ -1,0 +1,534 @@
+import React, { useEffect, useRef, useState } from 'react'
+import {
+  MapPin,
+  LocateFixed,
+  ExternalLink,
+  MessageCircle,
+  Send,
+  ChevronRight,
+  Check,
+  MapPinned,
+} from 'lucide-react'
+import regions from '../server/regions.json'
+import { Modal, api, useAction, Chat } from './common'
+
+export const maps = (s) =>
+  'https://www.google.com/maps/search/?api=1&query=' +
+  encodeURIComponent(
+    s.lat != null && s.lng != null && s.lat !== '' && s.lng !== ''
+      ? s.lat + ',' + s.lng
+      : [s.address, s.area, s.city, s.province, 'Indonesia'].filter(Boolean).join(', '),
+  )
+
+export function ShopFields({ shop = {}, locked = false }) {
+  const [province, setProvince] = useState(
+    shop.province || Object.keys(regions).find((p) => regions[p].includes(shop.city)) || '',
+  )
+  const [city, setCity] = useState(shop.city || '')
+  const [pin, setPin] = useState({ lat: shop.lat ?? '', lng: shop.lng ?? '' })
+  const [hint, setHint] = useState('')
+  const locate = () => {
+    const fail = () => setHint('Lokasi tidak terbaca. Salin lintang dan bujur dari Google Maps.')
+    if (!navigator.geolocation) return fail()
+    setHint('Mencari lokasi…')
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setPin({ lat: coords.latitude.toFixed(6), lng: coords.longitude.toFixed(6) })
+        setHint('Periksa titik ini di Google Maps sebelum menyimpan.')
+      },
+      fail,
+      { enableHighAccuracy: true, timeout: 10000 },
+    )
+  }
+  return (
+    <>
+      <div className="two">
+        <label>
+          Jenis usaha
+          <select name="kind" defaultValue={shop.kind || 'Makanan'}>
+            {(locked ? [shop.kind] : ['Makanan', 'Jasa']).map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Nama lapak
+          <input name="name" defaultValue={shop.name} required maxLength={60} placeholder="Nama usaha" />
+        </label>
+      </div>
+      <label>
+        WhatsApp publik lapak
+        <input
+          name="phone"
+          type="tel"
+          required
+          maxLength={24}
+          defaultValue={shop.phone}
+          placeholder="08…"
+        />
+      </label>
+      <div className="two">
+        <label>
+          Provinsi
+          <select
+            name="province"
+            required
+            value={province}
+            onChange={(e) => {
+              setProvince(e.target.value)
+              setCity('')
+            }}
+          >
+            <option value="">Pilih provinsi</option>
+            {Object.keys(regions).map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Kota / kabupaten
+          <select
+            required
+            name="city"
+            value={city}
+            disabled={!province}
+            onChange={(e) => setCity(e.target.value)}
+          >
+            <option value="">Pilih wilayah</option>
+            {regions[province]?.map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label>
+        Kawasan
+        <input
+          name="area"
+          required
+          maxLength={60}
+          defaultValue={shop.area}
+          placeholder="Kecamatan atau kelurahan"
+        />
+      </label>
+      <label>
+        Alamat publik
+        <input
+          name="address"
+          required
+          maxLength={240}
+          defaultValue={shop.address}
+          placeholder="Jalan, nomor, atau titik temu pelanggan"
+        />
+      </label>
+      <div className="pinBox stack">
+        <div className="spread wrap">
+          <b>Titik lapak</b>
+          <button type="button" className="link" onClick={locate}>
+            <LocateFixed />
+            Lokasi saya
+          </button>
+        </div>
+        <p>
+          Pakai lokasi saat ini atau masukkan koordinat dari Google Maps. Pilih titik yang boleh dilihat
+          publik.
+        </p>
+        <div className="two">
+          {['lat', 'lng'].map((k, i) => (
+            <label key={k}>
+              {i ? 'Bujur' : 'Lintang'}
+              <input
+                required
+                type="number"
+                name={k}
+                step="any"
+                value={pin[k]}
+                min={i ? 94 : -12}
+                max={i ? 142 : 7}
+                placeholder={i ? '105.2667' : '-5.4294'}
+                onChange={(e) => setPin({ ...pin, [k]: e.target.value })}
+                onPaste={(e) => {
+                  const pair = e.clipboardData.getData('text').trim().split(/,\s*/)
+                  if (pair.length === 2 && pair.every((x) => x && Number.isFinite(Number(x)))) {
+                    e.preventDefault()
+                    setPin({ lat: pair[0], lng: pair[1] })
+                  }
+                }}
+              />
+            </label>
+          ))}
+        </div>
+        {hint && <p role="status">{hint}</p>}
+        <a href={maps({ ...pin, city, province })} target="_blank" rel="noreferrer" className="link">
+          <MapPinned />
+          Cek di Google Maps <ExternalLink />
+        </a>
+      </div>
+      <label>
+        Jam layanan
+        <input
+          name="hours"
+          defaultValue={shop.hours}
+          placeholder="Senin–Sabtu, 08.00–17.00"
+          maxLength={120}
+        />
+      </label>
+      <label>
+        Tentang usaha
+        <textarea
+          name="about"
+          maxLength={500}
+          rows="2"
+          defaultValue={shop.about}
+          placeholder="Spesialisasi, area layanan, atau cara pemesanan"
+        />
+      </label>
+    </>
+  )
+}
+
+export function EditShop({ shop, locked, after, close }) {
+  const { run, error, busy } = useAction()
+  return (
+    <Modal title="Profil lapak" close={close}>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const values = Object.fromEntries(new FormData(e.currentTarget))
+          run(async () => {
+            await api('profile', values)
+            await after('Profil lapak diperbarui')
+          })
+        }}
+      >
+        <ShopFields shop={shop} locked={locked} />
+        {error}
+        <button disabled={busy} className="primary">
+          Simpan profil
+        </button>
+      </form>
+    </Modal>
+  )
+}
+
+export function Contact({ shop }) {
+  return (
+    <section className="contact">
+      <div className="spread wrap">
+        <span className="muted">
+          {shop.kind} · {shop.area}, {shop.city}
+        </span>
+        {!!shop.example && <span className="tag">Lapak contoh</span>}
+      </div>
+      {shop.about && <p>{shop.about}</p>}
+      {shop.hours && <p>{shop.hours}</p>}
+      <a className="mapLink" href={maps(shop)} target="_blank" rel="noreferrer">
+        <MapPin size={19} />
+        <span>
+          {shop.address || shop.area}, {shop.city}
+          {shop.province ? ', ' + shop.province : ''}
+          <small>
+            {shop.lat == null ? 'Cari kawasan di Google Maps' : 'Lihat titik di Google Maps'}
+          </small>
+        </span>
+        <ExternalLink size={16} />
+      </a>
+      {!!shop.phone && (
+        <div className="spread wrap">
+          <b>+{shop.phone}</b>
+          <Chat
+            phone={shop.phone}
+            text={
+              'Halo ' +
+              shop.name +
+              ', saya mau tanya tentang ' +
+              (shop.kind === 'Jasa' ? 'layanan' : 'menu') +
+              '.'
+            }
+          />
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function LocationPicker({ shops, current, choose, close }) {
+  const [term, set] = useState('')
+  const names = [...new Map(shops.map((s) => [s.city, s.province])).entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )
+  const shown = names.filter(([c, p]) => (c + ' ' + p).toLowerCase().includes(term.trim().toLowerCase()))
+  return (
+    <Modal close={close} title="Pilih lokasi">
+      <input
+        placeholder="Cari kota, kabupaten, atau provinsi"
+        aria-label="Cari lokasi"
+        type="search"
+        value={term}
+        onChange={(e) => set(e.target.value)}
+      />
+      <div className="places">
+        {shown.map(([c, p]) => (
+          <button key={c} className="choice" onClick={() => choose(c)}>
+            <MapPin />
+            <span>
+              {c}
+              <small>{p}</small>
+            </span>
+            {current === c ? <Check /> : <ChevronRight />}
+          </button>
+        ))}
+      </div>
+      {!shown.length && <p className="top">Belum ada lapak di wilayah ini.</p>}
+    </Modal>
+  )
+}
+
+export function BuyerForm({ done }) {
+  const [mode, set] = useState('login')
+  const { run, error, busy } = useAction()
+  const signup = mode === 'register'
+  return (
+    <form
+      className="stack"
+      key={mode}
+      onSubmit={(e) => {
+        e.preventDefault()
+        const values = Object.fromEntries(new FormData(e.currentTarget))
+        run(async () => {
+          await api('buyer', { mode, ...values })
+          await done()
+        })
+      }}
+    >
+      <div className="tabs">
+        <button type="button" className={signup ? '' : 'on'} onClick={() => set('login')}>
+          Masuk
+        </button>
+        <button type="button" className={signup ? 'on' : ''} onClick={() => set('register')}>
+          Daftar pembeli
+        </button>
+      </div>
+      {signup && (
+        <label>
+          Nama lengkap
+          <input name="name" required maxLength="80" autoComplete="name" />
+        </label>
+      )}
+      <label>
+        Nomor WhatsApp
+        <input name="phone" placeholder="08…" type="tel" autoComplete="tel" required maxLength="24" />
+      </label>
+      <label>
+        Kata sandi
+        <input
+          name="password"
+          type="password"
+          autoComplete={signup ? 'new-password' : 'current-password'}
+          placeholder="Minimal 10 karakter"
+          minLength={10}
+          maxLength={128}
+          required
+        />
+      </label>
+      <p className="fine">Lapak menerima nama dan nomor WhatsApp kamu saat kamu membuat pesanan.</p>
+      {error}
+      <button disabled={busy} className="primary">
+        {signup ? 'Buat akun pembeli' : 'Masuk sebagai pembeli'}
+      </button>
+    </form>
+  )
+}
+export function Account({ buyer, close, done }) {
+  const { run, error, busy } = useAction()
+  return (
+    <Modal title="Akun pembeli" close={close}>
+      {buyer ? (
+        <div className="stack">
+          <h3>{buyer.name}</h3>
+          <p>+{buyer.phone}</p>
+          {error}
+          <button
+            disabled={busy}
+            className="secondary"
+            onClick={() =>
+              run(async () => {
+                await api('buyer', { mode: 'logout' })
+                await done()
+              })
+            }
+          >
+            Keluar dari akun pembeli
+          </button>
+        </div>
+      ) : (
+        <BuyerForm done={done} />
+      )}
+    </Modal>
+  )
+}
+
+export function ThreadButton({ order, open }) {
+  return (
+    <button className="secondary small threadBtn" onClick={open}>
+      <MessageCircle />
+      Chat{order.unread > 0 && <b>{order.unread}</b>}
+    </button>
+  )
+}
+export function Conversation({ order, side, partner, close }) {
+  const [messages, setMessages] = useState([])
+  const [text, set] = useState('')
+  const [failed, setFailed] = useState(false)
+  const { run, busy, error } = useAction()
+  const scroll = useRef(null),
+    lastSeen = useRef(0),
+    epoch = useRef(0)
+  const data = { side, order: order.id }
+  async function load() {
+    const latest = ++epoch.current
+    const rows = await api('chat?' + new URLSearchParams(data))
+    if (latest !== epoch.current) return
+    setMessages(rows)
+    setFailed(false)
+    const last = rows.at(-1)?.id
+    if (last > lastSeen.current && document.visibilityState === 'visible') {
+      await api('chat', { ...data, seen: last })
+      lastSeen.current = last
+    }
+  }
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === 'visible') load().catch(() => setFailed(true))
+    }
+    tick()
+    const id = setInterval(tick, 4000)
+    return () => {
+      clearInterval(id)
+      epoch.current++
+    }
+  }, [])
+  useEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
+  }, [messages.length])
+  return (
+    <Modal title={'Chat · ' + partner} close={close}>
+      <div className="conversation">
+        <div className="threadInfo">
+          #{order.id.slice(0, 6).toUpperCase()} · {order.items[0].name}
+        </div>
+        <div className="transcript" ref={scroll} role="log">
+          {!messages.length && !failed && <p className="chatStart">Tanyakan detail pesanan di sini.</p>}
+          {messages.map((m) => (
+            <div key={m.id} className={'bubble ' + (m.side === side ? 'self' : '')}>
+              <span>{m.body}</span>
+              <time>
+                {new Date(m.created).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+              </time>
+            </div>
+          ))}
+          {failed && <p>Chat belum dapat dimuat. Mencoba lagi…</p>}
+        </div>
+        {error}
+        {['Batal', 'Selesai'].includes(order.status) ? (
+          <p>Percakapan ditutup.</p>
+        ) : (
+          <form
+            className="compose row"
+            onSubmit={(e) => {
+              e.preventDefault()
+              run(async () => {
+                await api('chat', { ...data, body: text })
+                set('')
+                await load()
+              })
+            }}
+          >
+            <textarea
+              rows="2"
+              maxLength="800"
+              value={text}
+              disabled={busy}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  if (text.trim()) e.target.form.requestSubmit()
+                }
+              }}
+              onChange={(e) => set(e.target.value)}
+              aria-label="Tulis pesan"
+              placeholder="Tulis pesan…"
+            />
+            <button disabled={busy || !text.trim()} className="primary" aria-label="Kirim pesan">
+              <Send />
+            </button>
+          </form>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+export function BuyerCode({ order, shop }) {
+  return (
+    <div className="confirmBox stack">
+      <b>Kode konfirmasi · {order.code}</b>
+      <p>
+        Kirim kode ini ke lapak dari nomor WhatsApp yang terdaftar agar pesanan pertama bisa diproses.
+      </p>
+      <Chat
+        phone={shop.phone}
+        text={
+          'Halo ' +
+          shop.name +
+          ', konfirmasi pesanan #' +
+          order.id.slice(0, 6).toUpperCase() +
+          ' dengan kode ' +
+          order.code +
+          '.'
+        }
+        label="Kirim kode via WhatsApp"
+      />
+    </div>
+  )
+}
+
+export function Verify({ order, close, after }) {
+  const { run, error, busy } = useAction()
+  return (
+    <Modal title="Konfirmasi pembeli" close={close}>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const code = new FormData(e.currentTarget).get('code')
+          run(async () => {
+            await api('status', { id: order.id, status: 'Diproses', code })
+            await after('Pesanan diproses')
+          })
+        }}
+      >
+        <p>
+          Pastikan kode dikirim lewat WhatsApp dari nomor <b>+{order.phone}</b> milik {order.name}.
+          Abaikan kode dari chat aplikasi atau nomor lain.
+        </p>
+        <label>
+          Kode dari pembeli
+          <input
+            required
+            name="code"
+            inputMode="numeric"
+            pattern="[0-9]{6}"
+            placeholder="6 digit"
+            maxLength={6}
+          />
+        </label>
+        {error}
+        <button disabled={busy} className="primary">
+          Konfirmasi dan proses
+        </button>
+      </form>
+    </Modal>
+  )
+}

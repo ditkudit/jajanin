@@ -1,3 +1,4 @@
+export const services = ['Cuci sepatu', 'Bengkel', 'Kebersihan', 'Laundry', 'Elektronik', 'Lainnya']
 export const categories = ['Nasi', 'Mi & Bakso', 'Ayam', 'Camilan', 'Minuman', 'Manis', 'Lainnya']
 export const price = (n) => 'Rp' + Math.round(n).toLocaleString('id-ID')
 export const total = (items) => items.reduce((sum, item) => sum + item.price * item.qty, 0)

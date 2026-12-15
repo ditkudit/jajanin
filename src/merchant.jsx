@@ -1,6 +1,6 @@
+import { ShopFields, EditShop, Verify, ThreadButton, Conversation } from './market'
 import React, { useState, useEffect } from 'react'
 import {
-  Store,
   Plus,
   LockKeyhole,
   ClipboardList,
@@ -9,20 +9,18 @@ import {
   LogOut,
   Inbox,
   Trash2,
-  Check,
   ChevronRight,
-  ImagePlus,
   PenLine,
   ReceiptText,
   ArrowRight,
   MessageCircle,
 } from 'lucide-react'
 import { Modal, api, Empty, useAction, Order, Chat, Quantities, pick, ItemImg } from './common'
-import { extract, price, total, calculate, categories } from './domain'
+import { extract, price, total, calculate, categories, services } from './domain'
 
 export function Access({ data, initialId, close, done }) {
   const demo = data.shops.filter((s) => s.example)
-  const [mode, setMode] = useState(initialId ? 'demo' : demo.length ? 'demo' : 'login')
+  const [mode, setMode] = useState(initialId ? 'demo' : 'login')
   const { run, busy, error } = useAction()
   function submit(e) {
     e.preventDefault()
@@ -63,33 +61,7 @@ export function Access({ data, initialId, close, done }) {
           </>
         ) : (
           <>
-            {mode === 'register' && (
-              <>
-                <label>
-                  Nama lapak
-                  <input name="name" required maxLength={60} placeholder="Contoh, Dapur Rina" />
-                </label>
-                <datalist id="cities">
-                  {[...new Set(data.shops.map((s) => s.city))].map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </datalist>
-                <div className="two">
-                  <label>
-                    Kota
-                    <input name="city" list="cities" required maxLength={45} placeholder="Bandung" />
-                  </label>
-                  <label>
-                    Kawasan
-                    <input name="area" required maxLength={50} placeholder="Dago" />
-                  </label>
-                </div>
-                <label>
-                  WhatsApp publik lapak
-                  <input type="tel" name="phone" required maxLength={24} placeholder="08..." />
-                </label>
-              </>
-            )}
+            {mode === 'register' && <ShopFields />}
             <label>
               Nama pengguna
               <input
@@ -107,9 +79,9 @@ export function Access({ data, initialId, close, done }) {
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 type="password"
                 required
-                minLength={8}
+                minLength={mode === 'login' ? 8 : 10}
                 maxLength={128}
-                placeholder="Minimal 8 karakter"
+                placeholder={mode === 'login' ? 'Kata sandi' : 'Minimal 10 karakter'}
               />
             </label>
           </>
@@ -126,6 +98,8 @@ export function Access({ data, initialId, close, done }) {
 
 export function Merchant({ data, go, refresh, notify, switchShop }) {
   const shop = data.owner
+  const service = shop.kind === 'Jasa'
+  const catalog = service ? 'Layanan' : 'Menu'
   const [dash, setDash] = useState(null)
   const [tab, setTab] = useState('Pesanan')
   const [modal, show] = useState(null)
@@ -160,10 +134,12 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
       go('Jelajah')
     })
   if (!dash) return error || <p className="top">Memuat lapak…</p>
+  const chats = dash.orders.filter((o) => o.online).sort((a, b) => b.unread - a.unread)
+  const unread = chats.reduce((n, o) => n + o.unread, 0) + dash.inbox.length
   const open = dash.orders.filter((o) => ['Baru', 'Diproses'].includes(o.status))
   const completed = dash.orders.filter((o) => o.finished >= Date.now() - 7 * 86400000)
   const shown = dash.orders.filter((o) => filter === 'Semua' || o.status === filter)
-  const record = () => (active.length ? show({ type: 'record' }) : setTab('Menu'))
+  const record = () => (active.length ? show({ type: 'record' }) : setTab(catalog))
   return (
     <div className="dashboard">
       <div className="spread wrap heading">
@@ -177,6 +153,12 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
           {!!shop.example && (
             <button className="secondary" onClick={switchShop}>
               Ganti / daftar
+            </button>
+          )}
+          {!shop.example && (
+            <button className="secondary" onClick={() => show({ type: 'profile' })}>
+              <PenLine />
+              Profil lapak
             </button>
           )}
           <button className="secondary" onClick={logout}>
@@ -199,7 +181,7 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
           <h2>{price(completed.reduce((n, o) => n + total(o.items), 0))}</h2>
         </div>
         <div>
-          <p>Menu terlaris</p>
+          <p>{catalog} terlaris</p>
           <h3>{products[0]?.sold ? products[0].name : 'Belum ada'}</h3>
         </div>
       </div>
@@ -207,13 +189,13 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
         {[
           ['Pesanan', ClipboardList],
           ['Chat masuk', Inbox],
-          ['Menu', BookOpen],
+          [catalog, BookOpen],
           ['Kalkulator HPP', Calculator],
         ].map(([name, Icon]) => (
           <button key={name} className={name === tab ? 'on' : ''} onClick={() => setTab(name)}>
             <Icon />
             {name}
-            {name === 'Chat masuk' && !!dash.inbox.length && ' (' + dash.inbox.length + ')'}
+            {name === 'Chat masuk' && !!unread && ' (' + unread + ')'}
           </button>
         ))}
       </div>
@@ -237,7 +219,18 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
               {shown.map((o) => (
                 <Order key={o.id} order={o}>
                   <div className="row wrap">
-                    {o.phone && !shop.example && <Chat phone={o.phone} />}
+                    {!!o.online && (
+                      <ThreadButton order={o} open={() => show({ type: 'thread', order: o })} />
+                    )}
+                    {o.phone && !shop.example && (
+                      <Chat
+                        phone={o.phone}
+                        text={
+                          'Halo ' + o.name + ', terkait pesanan #' + o.id.slice(0, 6).toUpperCase() + '.'
+                        }
+                      />
+                    )}
+
                     {['Baru', 'Diproses'].includes(o.status) && (
                       <>
                         <button
@@ -251,14 +244,16 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
                           disabled={busy}
                           className="primary small"
                           onClick={() =>
-                            update(
-                              'status',
-                              { id: o.id, status: o.status === 'Baru' ? 'Diproses' : 'Selesai' },
-                              'Status diperbarui',
-                            )
+                            o.pending
+                              ? show({ type: 'verify', order: o })
+                              : update(
+                                  'status',
+                                  { id: o.id, status: o.status === 'Baru' ? 'Diproses' : 'Selesai' },
+                                  'Status diperbarui',
+                                )
                           }
                         >
-                          {o.status === 'Baru' ? 'Proses' : 'Selesaikan'}
+                          {o.pending ? 'Cek kode' : o.status === 'Baru' ? 'Proses' : 'Selesaikan'}
                         </button>
                       </>
                     )}
@@ -273,11 +268,11 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
               text={
                 active.length
                   ? 'Tempel chat WhatsApp atau Instagram untuk mengisi pesanan otomatis.'
-                  : 'Tambahkan menu yang bisa dipesan pelanggan.'
+                  : 'Tambahkan katalog yang bisa dipesan pelanggan.'
               }
             >
               <button className="primary" onClick={record}>
-                {active.length ? 'Catat pesanan' : 'Kelola menu'}
+                {active.length ? 'Catat pesanan' : 'Kelola ' + catalog.toLowerCase()}
               </button>
             </Empty>
           )}
@@ -286,12 +281,34 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
       {tab === 'Chat masuk' && (
         <>
           <div className="spread heading wrap">
-            <h3>Draf pesanan dari chat</h3>
+            <h3>Chat pembeli</h3>
             <button className="secondary" onClick={record}>
               <Plus />
               Tempel chat
             </button>
           </div>
+          {chats.length ? (
+            chats.map((o) => (
+              <button
+                key={o.id}
+                className="choice chatRow"
+                onClick={() => show({ type: 'thread', order: o })}
+              >
+                <MessageCircle />
+                <span className="grow">
+                  {o.name}
+                  <small>
+                    #{o.id.slice(0, 6).toUpperCase()} · {o.items[0].name} · {o.status}
+                  </small>
+                </span>
+                {o.unread > 0 && <b>{o.unread} baru</b>}
+                <ChevronRight />
+              </button>
+            ))
+          ) : (
+            <p>Chat muncul di sini saat pembeli memesan lewat Jajanin.</p>
+          )}
+          <h3 className="heading">Draf WhatsApp dan Instagram</h3>
           <p className="notice">
             {dash.configured
               ? 'Konfigurasi webhook Meta terpasang. Periksa isi draf sebelum menyimpannya.'
@@ -324,12 +341,12 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
           ))}
         </>
       )}
-      {tab === 'Menu' && (
+      {tab === catalog && (
         <>
           <div className="spread wrap heading">
             <div>
-              <h3>Menu lapak</h3>
-              <p>Diurutkan dari porsi terjual selama 7 hari.</p>
+              <h3>{catalog} lapak</h3>
+              <p>Diurutkan dari pesanan selesai selama 7 hari.</p>
             </div>
             {shop.example ? (
               <button className="secondary" onClick={switchShop}>
@@ -338,7 +355,7 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
             ) : (
               <button className="primary" onClick={() => show({ type: 'product' })}>
                 <Plus />
-                Tambah menu
+                Tambah {service ? 'layanan' : 'menu'}
               </button>
             )}
           </div>
@@ -354,7 +371,8 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
               <div className="grow">
                 <b>{p.name}</b>
                 <p>
-                  {price(p.price)} · {p.sold} terjual
+                  {price(p.price)}
+                  {p.unit && ' / ' + p.unit} · {p.sold} dipesan
                 </p>
               </div>
               {!shop.example ? (
@@ -378,10 +396,23 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
         </>
       )}
       {tab === 'Kalkulator HPP' && <CalculatorTab recipes={dash.recipes} after={after} />}
+      {modal?.type === 'thread' && (
+        <Conversation
+          order={modal.order}
+          side="seller"
+          partner={modal.order.name}
+          close={() => {
+            close()
+            run(load)
+          }}
+        />
+      )}
+      {modal?.type === 'verify' && <Verify order={modal.order} {...{ close, after }} />}
+      {modal?.type === 'profile' && <EditShop locked={!!products.length} {...{ shop, close, after }} />}
       {modal?.type === 'record' && (
         <Record {...{ close, after }} products={active} message={modal.message} />
       )}
-      {modal?.type === 'product' && <Product {...{ close, after }} product={modal.product} />}
+      {modal?.type === 'product' && <Product {...{ close, after, service }} product={modal.product} />}
       {modal?.type === 'cancel' && (
         <Modal title="Batalkan pesanan?" close={close}>
           <div className="stack">
@@ -659,13 +690,15 @@ function CalculatorTab({ recipes, after }) {
   )
 }
 
-function Product({ product, close, after }) {
+function Product({ product, close, after, service }) {
+  const item = service ? 'layanan' : 'menu'
   const { busy, run, error } = useAction()
   const [photo, setPhoto] = useState(product?.photo || '')
   function choose(e) {
     const file = e.target.files[0]
     if (!file) return
     run(async () => {
+      if (file.size > 10000000) throw Error('Ukuran maksimum foto 10 MB.')
       const image = await createImageBitmap(file)
       const canvas = document.createElement('canvas')
       const scale = Math.min(1, 920 / Math.max(image.width, image.height))
@@ -681,14 +714,14 @@ function Product({ product, close, after }) {
     const values = Object.fromEntries(new FormData(e.currentTarget))
     run(async () => {
       await api('product', { ...values, id: product?.id, price: Number(values.price), photo })
-      await after('Menu disimpan')
+      await after(service ? 'Layanan disimpan' : 'Menu disimpan')
     })
   }
   return (
-    <Modal title={product ? 'Edit menu' : 'Tambah menu'} close={close}>
+    <Modal title={(product ? 'Edit ' : 'Tambah ') + item} close={close}>
       <form className="stack" onSubmit={submit}>
         <label>
-          Nama menu
+          Nama {item}
           <input required maxLength={72} name="name" defaultValue={product?.name} />
         </label>
         <div className="two">
@@ -706,10 +739,41 @@ function Product({ product, close, after }) {
           <label>
             Kategori
             <select name="category" defaultValue={product?.category}>
-              {categories.map((c) => (
+              {(service ? services : categories).map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </select>
+          </label>
+        </div>
+        <label>
+          Deskripsi {item}
+          <textarea
+            name="description"
+            maxLength={500}
+            defaultValue={product?.description}
+            placeholder={
+              service ? 'Cakupan pekerjaan dan syarat layanan' : 'Bahan, ukuran, dan pilihan rasa'
+            }
+          />
+        </label>
+        <div className="two">
+          <label>
+            Satuan harga
+            <input
+              maxLength={36}
+              name="unit"
+              defaultValue={product?.unit}
+              placeholder={service ? 'pasang, jam, kunjungan' : 'porsi, kotak'}
+            />
+          </label>
+          <label>
+            Estimasi waktu
+            <input
+              maxLength={60}
+              name="duration"
+              defaultValue={product?.duration}
+              placeholder={service ? '2 hari' : '15 menit'}
+            />
           </label>
         </div>
         <label>
@@ -717,18 +781,18 @@ function Product({ product, close, after }) {
           <input
             name="keywords"
             maxLength={240}
-            placeholder="Contoh, nasgor, nasi goreng"
+            placeholder={service ? 'Contoh, cuci sneakers' : 'Contoh, nasgor, nasi goreng'}
             defaultValue={product?.aliases.join(',')}
           />
         </label>
         <label>
-          Foto menu
+          Foto {item}
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={choose} />
         </label>
         {photo && <img className="preview" alt="Pratinjau menu" src={photo} />}
         {error}
         <button className="primary" disabled={busy}>
-          Simpan menu
+          Simpan {item}
         </button>
       </form>
     </Modal>

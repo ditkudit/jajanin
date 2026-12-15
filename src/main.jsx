@@ -1,3 +1,13 @@
+import {
+  Account,
+  BuyerForm,
+  Contact,
+  Conversation,
+  ThreadButton,
+  BuyerCode,
+  LocationPicker,
+} from './market'
+import { UserRound, Wrench, WashingMachine, Footprints, Sparkles, Monitor, Boxes } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -19,7 +29,6 @@ import {
   Clock,
   ArrowLeft,
   Utensils,
-  BadgeCheck,
 } from 'lucide-react'
 import {
   api,
@@ -34,7 +43,7 @@ import {
   ItemImg,
   Order,
 } from './common'
-import { categories, normalize, price, total } from './domain'
+import { categories, services, normalize, price, total } from './domain'
 import { Access, Merchant } from './merchant'
 import '@fontsource-variable/nunito'
 import '@fontsource-variable/plus-jakarta-sans'
@@ -49,7 +58,14 @@ const nav = [
 const getShop = (data, id) => data.shops.find((s) => s.id === id)
 const storeItems = (data, store) => data.products.filter((p) => p.shop === store.id && p.available)
 
+const svcIcons = [Footprints, Wrench, Sparkles, WashingMachine, Monitor, Boxes]
 function App() {
+  const [kind, select] = useState('Makanan')
+  const service = kind === 'Jasa'
+  function changeKind(k) {
+    select(k)
+    clear()
+  }
   const [data, setData] = useState(null)
   const [city, setCity] = useState(localStorage.city || 'Bandung')
   const [page, setPage] = useState('Jelajah')
@@ -120,7 +136,7 @@ function App() {
     )
   const cities = [...new Set(data.shops.map((s) => s.city))]
   const current = cities.includes(city) || !cities.length ? city : cities[0]
-  const local = data.shops.filter((s) => s.city === current)
+  const local = data.shops.filter((s) => s.city === current && s.kind === kind)
   const products = data.products.filter((p) => p.available)
   const explore = page === 'Jelajah'
   const favPage = page === 'Favorit'
@@ -129,9 +145,10 @@ function App() {
   const matches = products.filter((p) => {
     if (favPage) return favorites.includes(p.id)
     const s = getShop(data, p.shop)
-    const terms = normalize([p.name, s.name, s.area, p.category, ...p.aliases].join(' '))
+    const terms = normalize([p.name, s.name, s.area, p.category, p.description, ...p.aliases].join(' '))
     return (
       s.city === current &&
+      s.kind === kind &&
       (!cat || p.category === cat) &&
       (!filters.area || s.area === filters.area) &&
       (!filters.budget || p.price <= Number(filters.budget)) &&
@@ -155,7 +172,7 @@ function App() {
     const next = favorites.includes(id) ? favorites.filter((f) => f !== id) : [...favorites, id]
     localStorage.faves = JSON.stringify(next)
     setFavorites(next)
-    notify(next.includes(id) ? 'Menu disimpan di Favorit' : 'Menu dihapus dari Favorit')
+    notify(next.includes(id) ? 'Disimpan di Favorit' : 'Dihapus dari Favorit')
   }
   const cartCount = Object.values(cart?.qty || {}).reduce((a, b) => a + b, 0)
   const close = () => show(null)
@@ -180,10 +197,21 @@ function App() {
               <button key={name} className={page === name ? 'on' : ''} onClick={() => go(name)}>
                 <Icon />
                 {name}
+                {name === 'Pesanan' && data.orders.some((o) => o.unread > 0) && (
+                  <span className="unreadDot" aria-label="Pesan baru" />
+                )}
               </button>
             ))}
           </nav>
           <div className="row tools">
+            <button
+              title={data.buyer?.name || 'Masuk pembeli'}
+              aria-label="Akun pembeli"
+              className={'buyerButton ' + (data.buyer ? 'signed' : '')}
+              onClick={() => show({ type: 'account' })}
+            >
+              {data.buyer ? data.buyer.name[0].toUpperCase() : <UserRound size={21} />}
+            </button>
             <button
               className="basket"
               aria-label="Keranjang"
@@ -210,45 +238,57 @@ function App() {
       <main className="container">
         {explore && (
           <>
-            <section className="hero">
-              <img src="/pasar.svg" className="scene" alt="" />
-              <div className="heroCopy">
-                <h1>
-                  Mau jajan apa{' '}
-                  <em>
-                    hari ini?
-                    <svg viewBox="0 0 180 13" preserveAspectRatio="none">
-                      <path d="M2 11Q72 -6 165 5Q192 9 170 10Q90 5 2 13Z" />
-                    </svg>
-                  </em>
-                </h1>
-                <p>Temukan kuliner lokal dan menu terlaris di sekitarmu.</p>
-                <form
-                  className="search"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    setAll(true)
-                    document.querySelector('#hasil')?.scrollIntoView({ behavior: 'smooth' })
+            <div className="startHead">
+              <h1>
+                Lagi cari apa<span>?</span>
+              </h1>
+              <form
+                className="search"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  setAll(true)
+                  document.querySelector('#hasil')?.scrollIntoView({ behavior: 'smooth' })
+                }}
+              >
+                <Search size={20} />
+                <input
+                  type="search"
+                  value={term}
+                  placeholder={
+                    service ? 'Cari jasa atau nama lapak' : 'Cari makanan, minuman, atau lapak'
+                  }
+                  aria-label="Cari di katalog"
+                  onChange={(e) => {
+                    setTerm(e.target.value)
+                    setAll(false)
                   }}
+                />
+                <button className="primary">Cari</button>
+              </form>
+            </div>
+            <div className="startTiles" aria-label="Pilihan usaha">
+              {['Makanan', 'Jasa'].map((k, i) => (
+                <button
+                  key={k}
+                  aria-label={k}
+                  className={'startTile ' + (i ? 'mint' : 'apricot')}
+                  aria-pressed={k === kind}
+                  onClick={() => changeKind(k)}
                 >
-                  <Search size={22} />
-                  <input
-                    type="search"
-                    value={term}
-                    placeholder="Cari makanan, minuman, atau lapak..."
-                    aria-label="Cari kuliner"
-                    onChange={(e) => {
-                      setTerm(e.target.value)
-                      setAll(false)
-                    }}
-                  />
-                  <button className="primary">Cari</button>
-                </form>
-              </div>
-            </section>
+                  <img alt="" src={i ? '/jasa.svg' : '/pasar.svg'} />
+                  <span className="tileCopy">
+                    <strong>{k}</strong>
+                    <small>{i ? 'Rumah, perawatan, servis' : 'Kuliner dan minuman'}</small>
+                    <span className="roundArrow">
+                      <ArrowRight />
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
             <section className="filters">
               <div className="scroll">
-                {['', ...categories].map((c, i) => (
+                {['', ...(service ? services : categories)].map((c, i) => (
                   <button
                     key={c}
                     className={'chip ' + (cat === c ? 'active' : '')}
@@ -258,7 +298,16 @@ function App() {
                       if (!c) clear()
                     }}
                   >
-                    {i ? <Sticker name={icons[i - 1]} /> : <LayoutGrid size={18} />} {c || 'Semua'}
+                    {i ? (
+                      service ? (
+                        React.createElement(svcIcons[i - 1], { size: 18 })
+                      ) : (
+                        <Sticker name={icons[i - 1]} />
+                      )
+                    ) : (
+                      <LayoutGrid size={18} />
+                    )}{' '}
+                    {c || 'Semua'}
                   </button>
                 ))}
               </div>
@@ -282,13 +331,13 @@ function App() {
                   </>
                 ) : filtered ? (
                   <>
-                    <Utensils size={22} />
+                    {service ? <Wrench size={22} /> : <Utensils size={22} />}
                     {term.trim() ? 'Hasil pencarian' : (cat || 'Pilihanmu') + ' di ' + current}
                   </>
                 ) : (
                   <>
                     <Sticker name="fire" />
-                    Lagi viral di {current}
+                    {service ? 'Jasa populer' : matches[0]?.sold ? 'Lagi viral' : 'Makanan'} di {current}
                   </>
                 )}
               </h2>
@@ -307,7 +356,7 @@ function App() {
             </div>
             {all && !filtered && explore && (
               <p className="hint">
-                Urutan berdasarkan porsi terjual dari pesanan selesai selama 7 hari terakhir.
+                Urutan berdasarkan jumlah terpesan dari pesanan selesai selama 7 hari terakhir.
               </p>
             )}
             {visible.length ? (
@@ -351,10 +400,16 @@ function App() {
                             {shop.name} <i>·</i> {favPage ? shop.city : shop.area}
                           </span>
                         </button>
+                        {p.unit && (
+                          <span className="unitLine">
+                            per {p.unit}
+                            {p.duration && ' · ' + p.duration}
+                          </span>
+                        )}
                         <div className="spread cardPrice">
                           <div className="row">
                             <strong>{price(p.price)}</strong>
-                            <span className="sold">{p.sold ? p.sold + ' terjual' : 'Baru'}</span>
+                            <span className="sold">{p.sold ? p.sold + ' dipesan' : 'Baru'}</span>
                           </div>
                           <button
                             className="add circle"
@@ -372,15 +427,15 @@ function App() {
             ) : (
               <Empty
                 Icon={favPage ? Heart : Search}
-                title={favPage ? 'Belum ada menu favorit' : 'Belum ada menu yang cocok'}
+                title={favPage ? 'Belum ada favorit' : 'Belum ada yang cocok'}
                 text={
                   favPage
-                    ? 'Ketuk hati di foto menu untuk menyimpannya di sini.'
+                    ? 'Ketuk hati di foto untuk menyimpannya di sini.'
                     : 'Coba kata kunci lain atau lihat semua kategori.'
                 }
               >
                 <button className="secondary" onClick={() => go('Jelajah')}>
-                  Jelajah kuliner
+                  Jelajah lapak
                 </button>
               </Empty>
             )}
@@ -405,7 +460,7 @@ function App() {
                   <div className="grow">
                     <strong>{shop.name}</strong>
                     <p>
-                      {shop.area} · {items.reduce((a, b) => a + b.sold, 0)} terjual
+                      {shop.area} · {items.reduce((a, b) => a + b.sold, 0)} dipesan
                     </p>
                     <small>{items[0].name}</small>
                   </div>
@@ -428,33 +483,52 @@ function App() {
                 {data.orders.map((o) => {
                   const shop = getShop(data, o.shop)
                   return (
-                    <Order key={o.id} order={o} shop={shop}>
-                      {shop?.phone ? (
-                        <Chat
-                          phone={shop.phone}
-                          text={'Halo, mau tanya pesanan #' + o.id.slice(0, 6).toUpperCase()}
-                        />
-                      ) : (
-                        shop && (
-                          <button
-                            className="secondary small"
-                            onClick={() => show({ type: 'access', id: shop.id })}
-                          >
-                            Buka lapak contoh
+                    <Order
+                      key={o.id}
+                      order={o}
+                      shop={shop}
+                      openShop={() => open(shop)}
+                      confirmation={o.code && shop && <BuyerCode order={o} shop={shop} />}
+                    >
+                      <div className="row wrap">
+                        {data.buyer && o.status === 'Baru' && (
+                          <button className="link" onClick={() => show({ type: 'cancel', order: o })}>
+                            Batalkan
                           </button>
-                        )
-                      )}
+                        )}
+                        {data.buyer && (
+                          <ThreadButton
+                            order={o}
+                            open={() => show({ type: 'thread', order: o, shop })}
+                          />
+                        )}
+
+                        {shop?.phone ? (
+                          o.code ? null : (
+                            <Chat
+                              phone={shop.phone}
+                              text={'Halo, mau tanya pesanan #' + o.id.slice(0, 6).toUpperCase()}
+                            />
+                          )
+                        ) : (
+                          shop && (
+                            <button
+                              className="secondary small"
+                              onClick={() => show({ type: 'access', id: shop.id })}
+                            >
+                              Buka lapak contoh
+                            </button>
+                          )
+                        )}
+                      </div>
                     </Order>
                   )
                 })}
               </div>
             ) : (
-              <Empty
-                title="Belum ada pesanan"
-                text="Pesanan yang dibuat dari browser ini akan muncul di sini."
-              >
+              <Empty title="Belum ada pesanan" text="Riwayat pesanan ada di akun pembeli.">
                 <button className="primary" onClick={() => go('Jelajah')}>
-                  Cari jajanan
+                  Jelajah lapak
                 </button>
               </Empty>
             )}
@@ -469,25 +543,36 @@ function App() {
         )}
       </main>
       <footer className="container spread wrap">
-        <span>
-          Jajanin ·{' '}
-          {local.some((s) => s.example) ? 'Katalog memuat lapak dan penjualan contoh' : 'Kuliner lokal'}
-        </span>
+        <span>Jajanin · {local.some((s) => s.example) ? 'Termasuk data contoh' : 'UMKM lokal'}</span>
         <a href="/credits.txt" target="_blank" rel="noreferrer">
           Kredit foto dan ikon
         </a>
       </footer>
+      {modal?.type === 'cancel' && <CancelOrder order={modal.order} close={close} refresh={refresh} />}
+      {modal?.type === 'account' && (
+        <Account
+          buyer={data.buyer}
+          close={close}
+          done={async () => {
+            await refresh()
+            close()
+            if (dashboard) go('Jelajah')
+          }}
+        />
+      )}
+      {modal?.type === 'thread' && (
+        <Conversation
+          side="buyer"
+          partner={modal.shop?.name || 'Lapak'}
+          order={modal.order}
+          close={() => {
+            close()
+            refresh().catch(() => {})
+          }}
+        />
+      )}
       {modal?.type === 'city' && (
-        <Modal close={close} title="Pilih kota">
-          {cities.map((c) => (
-            <button className="choice" key={c} onClick={() => goCity(c)}>
-              <MapPin />
-              {c}
-              {current === c && <Check />}
-            </button>
-          ))}
-          {!cities.length && <p>Belum ada lapak terdaftar.</p>}
-        </Modal>
+        <LocationPicker shops={data.shops} choose={goCity} {...{ close, current }} />
       )}
       {modal?.type === 'filter' && (
         <Filter
@@ -502,14 +587,14 @@ function App() {
         <Modal close={close} title="Keranjang">
           <Empty title="Keranjang masih kosong" text="Pilih menu yang ingin dipesan dari satu lapak.">
             <button className="secondary" onClick={() => go('Jelajah')}>
-              Jelajah kuliner
+              Jelajah lapak
             </button>
           </Empty>
         </Modal>
       )}
       {modal?.type === 'order' && (
         <Shop
-          {...{ data, cart, setCart, modal, close }}
+          {...{ data, cart, setCart, modal, close, refresh }}
           done={async () => {
             setCart(null)
             go('Pesanan')
@@ -521,13 +606,14 @@ function App() {
       {modal?.type === 'access' && (
         <Access
           {...{ data, close }}
-          initialId={modal.id || local.find((s) => s.example)?.id}
+          initialId={modal.id}
           done={async () => {
             const v = await refresh()
             setPage('Lapak Saya')
             clear()
             close()
             goCityOnly(v.owner.city)
+            select(v.owner.kind)
             window.scrollTo(0, 0)
           }}
         />
@@ -546,10 +632,38 @@ function App() {
   }
 }
 
+function CancelOrder({ order, close, refresh }) {
+  const { run, busy, error } = useAction()
+  return (
+    <Modal title="Batalkan pesanan?" close={close}>
+      <div className="stack">
+        <p>
+          Pesanan #{order.id.slice(0, 6).toUpperCase()} akan dibatalkan. Pesanan yang sudah diproses
+          perlu dikonfirmasi langsung ke lapak.
+        </p>
+        {error}
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              await api('cancel', { id: order.id })
+              await refresh()
+              close()
+            })
+          }
+        >
+          Ya, batalkan
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
 function Filter({ filters, local, apply, close }) {
   const [f, set] = useState(filters)
   return (
-    <Modal title="Filter kuliner" close={close}>
+    <Modal title="Filter pencarian" close={close}>
       <div className="stack">
         <label>
           Urutkan
@@ -569,7 +683,7 @@ function Filter({ filters, local, apply, close }) {
           </select>
         </label>
         <label>
-          Harga maksimal per menu (Rp)
+          Harga maksimal (Rp)
           <input
             type="number"
             min="0"
@@ -591,7 +705,7 @@ function Filter({ filters, local, apply, close }) {
   )
 }
 
-function Shop({ data, modal, cart, setCart, close, done }) {
+function Shop({ data, modal, cart, setCart, close, done, refresh }) {
   const { shop } = modal
   const [qty, set] = useState(modal.qty)
   const [review, setReview] = useState(false)
@@ -613,22 +727,24 @@ function Shop({ data, modal, cart, setCart, close, done }) {
     })
   }
   return (
-    <Modal title={review ? 'Konfirmasi pesanan' : shop.name} close={close}>
-      <div className="spread wrap">
-        <span className="row muted">
-          <MapPin size={16} />
-          {shop.area}, {shop.city}
-        </span>
-        {shop.phone ? (
-          <Chat phone={shop.phone} text={'Halo ' + shop.name + ', mau tanya soal menu.'} />
-        ) : (
-          <span className="tag">Lapak contoh</span>
-        )}
-      </div>
-      {review ? (
+    <Modal
+      title={review ? (data.buyer ? 'Konfirmasi pesanan' : 'Akun pembeli') : shop.name}
+      close={close}
+    >
+      {!review && <Contact shop={shop} />}
+      {review && !data.buyer ? (
+        <div className="stack">
+          <p>Masuk atau daftar untuk melanjutkan. Pilihanmu di {shop.name} tetap tersimpan.</p>
+          <BuyerForm done={refresh} />
+          <button className="link" onClick={() => setReview(false)}>
+            <ArrowLeft />
+            Kembali
+          </button>
+        </div>
+      ) : review ? (
         <form className="stack top" onSubmit={submit}>
           <button type="button" className="link" onClick={() => setReview(false)}>
-            <ArrowLeft /> Ubah menu di {shop.name}
+            <ArrowLeft /> Ubah pesanan di {shop.name}
           </button>
           {items.map((i) => (
             <div key={i.id} className="spread">
@@ -638,34 +754,27 @@ function Shop({ data, modal, cart, setCart, close, done }) {
               <b>{price(i.price * i.qty)}</b>
             </div>
           ))}
-          <label>
-            Nama pemesan
-            <input
-              name="name"
-              maxLength={80}
-              required
-              placeholder={shop.example ? 'Contoh, Budi' : 'Nama kamu'}
-            />
-          </label>
-          {!shop.example && (
-            <label>
-              WhatsApp untuk konfirmasi
-              <input name="phone" type="tel" required maxLength={24} placeholder="08..." />
-            </label>
-          )}
+          <div className="accountLine">
+            <b>{data.buyer?.name}</b>
+            <p>+{data.buyer?.phone}</p>
+          </div>
           <label>
             Catatan untuk lapak
             <textarea
               name="note"
               rows="2"
               maxLength={700}
-              placeholder="Contoh, sambal dipisah, ambil jam 12"
+              placeholder={
+                shop.kind === 'Jasa'
+                  ? 'Jadwal yang diinginkan dan kebutuhan khusus'
+                  : 'Contoh, sambal dipisah, ambil jam 12'
+              }
             />
           </label>
           <p className="notice">
             {shop.example
-              ? 'Simulasi di browser ini. Gunakan nama contoh.'
-              : 'Lapak akan menghubungimu untuk konfirmasi pengambilan dan pembayaran langsung.'}{' '}
+              ? 'Simulasi di lapak contoh.'
+              : 'Untuk pesanan pertama, kirim kode konfirmasi ke lapak lewat WhatsApp setelah memesan.'}{' '}
             Tidak ada pembayaran di aplikasi.
           </p>
           {error}
@@ -675,7 +784,7 @@ function Shop({ data, modal, cart, setCart, close, done }) {
         </form>
       ) : (
         <>
-          <p className="hint top">Menu terlaris dalam 7 hari terakhir</p>
+          <p className="hint top">{shop.kind === 'Jasa' ? 'Daftar layanan' : 'Daftar menu'}</p>
           <Quantities {...{ products, qty }} setQty={set} />
           {other && (
             <p className="notice">Melanjutkan pesanan akan mengganti keranjang dari lapak sebelumnya.</p>

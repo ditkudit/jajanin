@@ -101,7 +101,7 @@ export const ItemImg = ({ p }) => (
     alt={p.name}
   />
 )
-export const Chat = ({ phone, text = 'Halo, boleh tanya soal pesanan?' }) => (
+export const Chat = ({ phone, text = 'Halo, boleh tanya soal pesanan?', label = 'WhatsApp' }) => (
   <a
     href={
       'https://wa.me/' +
@@ -114,12 +114,12 @@ export const Chat = ({ phone, text = 'Halo, boleh tanya soal pesanan?' }) => (
     rel="noreferrer"
   >
     <MessageCircle size={17} />
-    WhatsApp
+    {label}
   </a>
 )
 export function Quantities({ products, qty, setQty, editable }) {
   function change(id, n) {
-    setQty({ ...qty, [id]: Math.min(999, Math.max(0, Number(n) || 0)) })
+    setQty({ ...qty, [id]: Math.min(editable ? 999 : 100, Math.max(0, Number(n) || 0)) })
   }
   return (
     <div className="menuList">
@@ -129,8 +129,11 @@ export function Quantities({ products, qty, setQty, editable }) {
           <div className="grow">
             {!editable && i === 0 && p.sold > 0 && <span className="best">Terlaris di lapak</span>}
             <b>{p.name}</b>
+            {p.description && <p className="detail">{p.description}</p>}
+            {p.duration && <span className="muted">{p.duration}</span>}
             <p>
               {price(p.price)}
+              {p.unit && ' / ' + p.unit}
               {!editable && p.sold > 0 && ' · ' + p.sold + ' terjual'}
             </p>
           </div>
@@ -176,7 +179,7 @@ export const pick = (products, qty) =>
   products
     .filter((p) => qty[p.id] > 0)
     .map((p) => ({ id: p.id, name: p.name, price: p.price, qty: qty[p.id] }))
-export function Order({ order, shop, children }) {
+export function Order({ order, shop, children, confirmation, openShop }) {
   const date = new Date(order.created).toLocaleString('id-ID', {
     day: 'numeric',
     month: 'short',
@@ -189,7 +192,10 @@ export function Order({ order, shop, children }) {
         <h3>
           {shop ? (
             <>
-              <Store size={18} /> {shop.name}
+              <button onClick={openShop}>
+                <Store size={18} />
+                {shop.name}
+              </button>
             </>
           ) : (
             order.name
@@ -212,7 +218,8 @@ export function Order({ order, shop, children }) {
         ))}
       </div>
       {order.note && <p>“{order.note}”</p>}
-      <div className="spread wrap">
+      {confirmation}
+      <div className="spread wrap orderFooter">
         <b>Total {price(total(order.items))}</b>
         {children}
       </div>

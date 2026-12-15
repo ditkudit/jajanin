@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300">
+<defs>
+<g id="wheel"><circle r="37" fill="#283d3c"/><circle r="24" fill="#e7edda"/><circle r="16" fill="#9ac5ba"/><circle r="7" fill="#ffb637"/></g>
+<path id="shine" d="M0-16Q2-1 14 0Q2 2 0 16Q-2 2-14 0Q-2-1 0-16" fill="#ffb33a"/>
+<g id="cloud" fill="#fffff0"><path d="M0 0q5-16 19-13q14-34 42-10q25-6 28 14q13-2 15 9Z"/></g>
+</defs>
+<circle cx="406" cy="138" r="121" fill="#afe2c6"/>
+<use href="#cloud" x="85" y="105"/><use href="#cloud" x="450" y="62"/>
+<path fill="#a2d6be" d="M0 300q59-77 168-83l85-51 195 28 152-97v203"/>
+<path fill="#83c3a5" d="M60 300q8-41 64-41q-8-55 45-48q15-75 112-45l190 62q36-97 83-56q27-40 46-39v167"/>
+<path fill="#63af8c" d="M200 252l-35-132 78-42 26 65 216-21v110z"/>
+<g fill="#c2e5cb" stroke="#74bb9b" stroke-linejoin="round" stroke-width="4"><path d="M131 238v-99l66-47 61 43v89Z"/><path d="M113 149l83-65 85 61v12l-85-59-83 65z"/><path d="M160 152h42v47h-42zM181 152v47m-21-24h42"/></g>
+<path d="M15 300q175-67 585-49v49" fill="#90cdb1"/>
+<ellipse cx="346" cy="279" rx="220" ry="13" fill="#579b80"/>
+<use href="#shine" x="116" y="181"/><use href="#shine" x="514" y="89"/><use href="#shine" x="237" y="43"/>
+<g stroke="#253d38" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(476 236)">
+ <path d="M0 3q-37-81-15-79Q0-72 0 3" fill="#93b44c"/>
+ <path d="M3 5q3-103 32-97T3 5" fill="#3c9268"/>
+ <path d="M4 3q48-92 68-69T4 3" fill="#97c85c"/>
+ <path d="M4 7q67-45 74-23T4 7" fill="#41815e"/>
+ <path d="M-25-5h74l-9 46h-55Z" fill="#df7340"/><rect x="-30" y="-8" width="84" height="13" rx="4" fill="#ffb568"/>
+</g>
+<!-- Teknisi -->
+<path d="M246 157q9-48 52-51h42q43-2 56 36l-27 13-3 68H257Z" fill="#1b8877"/>
+<path d="M294 108l19 39 36-39-13-4h-34Z" fill="#ffbd8e"/>
+<path d="M268 159l19 2 13 52h47l7-91 15 6 5 73-11 50H248Z" fill="#195e60"/>
+<path d="M280 64q-6-39 47-39t42 60l-24 14-57-14Z" fill="#303d35"/>
+<path d="M291 71q-14-10-16 4t18 17q7 24 32 24q25 1 33-25q16 0 15-16q-3-10-16-4l-5-17q-37 7-47-6Z" fill="#ffc993"/>
+<path d="M309 74v4m32-4v4" stroke-width="6"/><path d="M305 65q5-4 10 0m19 0q6-4 10 0M323 76l-3 6 4 1" stroke-width="3"/>
+<path d="M316 91q10 3 21-1q-11 23-21 1Z" fill="#e15832" stroke-width="3"/>
+<path d="M302 86h5m37 0h5" stroke="#f58f66" stroke-width="6"/>
+<path d="M275 60q0-51 53-47q45 3 40 42Z" fill="#ffb831"/><path d="M314 36q1-18 16-21" fill="none" stroke="#d28121"/>
+<path d="M280 58q32-21 82-19l23 8q7 8-7 10q-66-5-98 7z" fill="#ffc94b"/>
+<path d="M289 107l24 38-24-11-11-23Zm24 38 37-38 8 14-9 12Z" fill="#79c6b6"/>
+<path d="M249 154q-17 28 8 39l43 7 8-18-33-14 4-9Z" fill="#ffbd84"/>
+<path d="M389 131q14 16 27-29l18 5q-2 64-55 50z" fill="#ffc38b"/>
+<path d="M356 112q18-8 43 21l-20 30-20-12Z" fill="#1b8877"/>
+<g transform="rotate(19 425 83)"><path d="M414 77q-22-19-5-37l5 18h17l6-19q18 19-5 39v48q-11 15-18 0Z" fill="#cde4dc"/><path d="M423 81v38" stroke="#88b5ae"/></g>
+<path d="M414 96q-12-3-12 8q-3 15 16 17q17 3 17-6q7-10-8-13l-7-2q9-9-6-11q-5 0-8 8" fill="#ffc38b"/>
+<!-- Motor -->
+<use href="#wheel" x="212" y="241"/><use href="#wheel" x="399" y="241"/>
+<path d="M399 241l-6-80" stroke-width="11" stroke="#2c4843"/>
+<path d="M347 231q14-47 51-45q40 0 56 35q-42-13-69-1l-19 17Z" fill="#ff6337"/>
+<path d="M177 193q12-21 61-15h60l-7 32q34 16 53 0q24-20 21-69h24q3 16 6 49q-43 13-49 51H257q-10-46-80-37Z" fill="#ff7034"/>
+<path d="M282 178l-6 34q23 13 55 11m-129-26h34q18 1 28 16" fill="none" stroke="#ffe5bf" stroke-width="6"/>
+<rect x="181" y="163" width="122" height="22" rx="10" fill="#584539"/>
+<path d="M376 161l-16-34-29 6" fill="none" stroke-width="9"/>
+<path d="M369 152q-10-20 22-22h12l4 29h-19q-15 0-19-7" fill="#ec4a24"/><ellipse cx="405" cy="144" rx="9" ry="15" fill="#ffedba"/>
+<path d="M299 187q-18-6-18-19q1-10 16-7l16 4q8 12-1 20Z" fill="#ffbd84"/>
+<rect x="198" y="228" width="86" height="23" rx="11" fill="#9ab7af"/><path d="M216 239h25"/>
+<!-- Kotak perkakas -->
+<path d="M462 233v-17h39v17" fill="none" stroke-width="9"/>
+<rect x="428" y="227" width="109" height="53" rx="7" fill="#ffb128"/>
+<rect x="425" y="226" width="115" height="21" rx="6" fill="#ffd178"/>
+<rect x="444" y="242" width="15" height="13" rx="2" fill="#39534c"/><rect x="505" y="242" width="15" height="13" rx="2" fill="#39534c"/>
+</g></svg>
