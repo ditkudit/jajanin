@@ -19,7 +19,7 @@ Buka [Jajanin di komputer ini](http://127.0.0.1:4173). Untuk menjalankan ulang h
 ## Coba dalam tiga menit
 
 1. Pilih **Makanan** di Bandung, buka Ayam Geprek Sambal Bawang, tambah Es Teh Manis, lalu masuk atau pilih **Daftar pembeli** dan buat pesanan. Totalnya Rp23.000. Statusnya muncul di **Pesanan**.
-2. Pilih **Buka lapak contoh** dan buka Geprek Bu Tini. Tekan **Proses** lalu **Selesaikan**. Cek omzet dan urutan di **Menu**. Pesanan batal tidak ikut dihitung.
+2. Pesanan pembeli di lapak contoh otomatis selesai sebagai simulasi. Coba lihat **Struk** lalu keluar dari akun pembeli. Untuk simulasi pelapak, pilih **Lapak Saya → Coba demo**, pilih Geprek Bu Tini lalu **Buka lapak contoh**. Simulasi pelapak memiliki catatan sendiri dan berakhir saat keluar.
 3. Pilih **Catat pesanan**, pilih WhatsApp atau Instagram, lalu tekan **Pakai contoh chat** atau tempel pesan berikut.
 
 ```text
@@ -31,12 +31,18 @@ Ambil jam 12
 
 Periksa jumlah dan total Rp41.000. Simpan setelah benar. Untuk pembeli yang datang langsung gunakan tab **Langsung**. Pencocokan memakai nama menu dan sebutan lain yang ditentukan pemilik. Angka, beberapa bilangan dalam huruf, nama, nomor WhatsApp dan instruksi berlabel bisa dikenali. Teks bebas, perubahan pesanan, negasi dan percakapan terpecah perlu diperiksa manual. Pesan tempel diproses di browser. Saat disimpan, data formulir dikirim ke server lokal.
 
-4. Buka **Kalkulator HPP**. Masukkan bahan Rp30.000, kemasan Rp5.000, biaya lain Rp5.000 dan hasil 10 porsi. HPP per porsi Rp4.000. Pada margin 30%, harga yang disarankan Rp6.000. Rumusnya HPP dibagi satu dikurangi margin, kemudian dibulatkan ke atas ke kelipatan Rp500. Hitungan tersimpan terpisah dari menu yang dijual.
+4. Tekan **Proses** lalu **Selesaikan** dan cek omzet di **Laporan**. Buka **Kalkulator HPP**. Masukkan bahan Rp30.000, kemasan Rp5.000, biaya lain Rp5.000 dan hasil 10 porsi. HPP per porsi Rp4.000. Pada margin 30%, harga yang disarankan Rp6.000. Rumusnya HPP dibagi satu dikurangi margin, kemudian dibulatkan ke atas ke kelipatan Rp500. Hitungan tersimpan terpisah dari menu yang dijual. Keluar dari demo untuk mendaftar.
 5. Untuk mencoba lapak sendiri, pilih **Lapak Saya** lalu **Daftar**. Pilih jenis usaha, provinsi, kota atau kabupaten. Masukkan alamat dan nomor WhatsApp yang boleh diketahui pelanggan. Gunakan **Lokasi saya** di HTTPS atau localhost, atau tempel pasangan koordinat dari Google Maps ke kolom lintang. Periksa pin sebelum menyimpan. Pemilik lama bisa mengisi **Profil lapak**. Tambah foto, deskripsi, satuan harga, estimasi waktu dan sebutan lain di **Menu** atau **Layanan**. Untuk simulasi dua pengguna, buka browser lain pada komputer yang sama. Pesanan baru masuk ke dasbor dalam sekitar 12 detik. Tautan WhatsApp hanya muncul untuk lapak terdaftar. Pengambilan dan pembayaran disepakati langsung.
+
+## Laporan dan struk
+
+- Buka **Lapak Saya → Laporan** di `/lapak/laporan`. Periode harian, mingguan (Senin sampai Minggu), dan bulanan mengikuti waktu selesai di zona waktu provinsi lapak. Angka penjualan awal lapak contoh dan pesanan yang batal atau masih berjalan tidak masuk laporan.
+- **Ekspor CSV** mencakup seluruh halaman periode terpilih. Pilih **Per transaksi** untuk menjumlahkan total pesanan atau **Per produk** untuk menganalisis jumlah dan subtotal tiap produk. Data pembeli dan catatan tidak disertakan.
+- Pembeli dan pelapak terkait dapat membuka **Struk** pada pesanan selesai lalu mencetak atau menyimpan PDF. Struk memakai harga saat pemesanan serta profil lapak saat pesanan selesai. Untuk transaksi lama tanpa salinan profil, struk memakai profil saat ini. Jajanin tidak memverifikasi pembayaran. Struk simulasi diberi tanda khusus.
 
 ## Pemesanan dan chat
 
-- Pembeli bisa menjelajah dan membuka WhatsApp sebelum mendaftar. Untuk memesan, buat akun dengan nama, nomor WhatsApp, dan kata sandi. Nomor diseragamkan ke format internasional. Akun pembeli dan akses pemilik terpisah. Keluar dari keduanya pada perangkat bersama.
+- Pembeli bisa menjelajah dan membuka WhatsApp sebelum mendaftar. Untuk memesan, buat akun dengan nama, nomor WhatsApp, dan kata sandi. Nomor diseragamkan ke format internasional. Satu sesi browser hanya boleh aktif sebagai pembeli atau pelapak, termasuk demo. Keluar sebelum ganti peran. Sesi lama dengan dua peran harus masuk ulang.
 - Untuk pesanan pertama di lapak terdaftar, buka **Pesanan** lalu **Kirim kode via WhatsApp**. Pembeli sendiri yang mengirim pesan. Pemilik mencocokkan pengirim dengan nomor di pesanan lalu mengisi **Cek kode**. Jangan menerima kode melalui chat aplikasi. Setelah ada satu pesanan selesai, pembeli yang sama tidak perlu mengulang langkah ini di lapak tersebut.
 - Ini konfirmasi manual per lapak, bukan autentikasi OTP saat pendaftaran. Nomor yang didaftarkan orang lain dapat tertahan. Belum ada pemulihan akun otomatis.
 - Pembeli bisa membatalkan sebelum diproses. Server membatasi pesanan aktif, pesanan berulang, percobaan masuk, percobaan kode dan jumlah pesan. Gunakan HTTPS dengan `SECURE_COOKIE=1` dan reverse proxy yang menimpa `X-Forwarded-For` seperti konfigurasi VM proyek.

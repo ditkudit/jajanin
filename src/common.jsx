@@ -11,6 +11,10 @@ export async function api(path, body) {
   )
   const response = await res.json()
   if (!res.ok) throw new Error(response.error)
+  if (body && (path === 'access' || path === 'buyer')) {
+    // Notify other tabs without copying tokens or personal data to browser storage.
+    localStorage.setItem('sessionChanged', String(Date.now()))
+  }
   return response
 }
 export function useAction() {

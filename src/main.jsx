@@ -46,9 +46,11 @@ import {
 } from './common'
 import { categories, services, normalize, price, total, pages, pagePath } from './domain'
 import { Access, Merchant } from './merchant'
+import { Receipt, ReceiptButton } from './reports'
 import '@fontsource-variable/nunito'
 import '@fontsource-variable/plus-jakarta-sans'
 import './style.css'
+import './reports.css'
 
 const defaults = { sort: 'sold', area: '', budget: '' }
 const nav = [
@@ -99,14 +101,27 @@ function App() {
     setMessage(text)
     timer.current = setTimeout(() => setMessage(''), 3200)
   }
+  const request = useRef(0)
   const refresh = async () => {
+    const id = ++request.current
     const v = await api('state')
-    setData(v)
-    setFailed(false)
+    if (id === request.current) {
+      setData(v)
+      setFailed(false)
+    }
     return v
   }
   useEffect(() => {
     refresh().catch(() => setFailed(true))
+    const onSession = (event) => {
+      if (event.key === 'sessionChanged' || event.persisted) location.reload()
+    }
+    window.addEventListener('storage', onSession)
+    window.addEventListener('pageshow', onSession)
+    return () => {
+      window.removeEventListener('storage', onSession)
+      window.removeEventListener('pageshow', onSession)
+    }
   }, [])
   useEffect(() => {
     const id = setInterval(() => {
@@ -201,6 +216,7 @@ function App() {
   const close = () => show(null)
   const visible = all || filtered || favPage ? matches : matches.slice(0, 4)
   const dashboard = page === 'Lapak Saya' && data.owner
+  const blocked = (route.tab && data.buyer) || (data.owner && ['Akun pembeli', 'Pesanan'].includes(page))
   return (
     <>
       <header>
@@ -514,7 +530,12 @@ function App() {
             </div>
           </section>
         )}
-        {page === 'Pesanan' && (
+        {blocked && (
+          <section className="profilePage panel">
+            <SwitchRole owner={data.owner} done={refresh} />
+          </section>
+        )}
+        {page === 'Pesanan' && !blocked && (
           <>
             <div className="sectionTitle">
               <h2>
@@ -540,53 +561,44 @@ function App() {
                             Batalkan
                           </button>
                         )}
-                        {data.buyer && (
+                        {data.buyer && !shop?.example && (
                           <ThreadButton
                             order={o}
                             open={() => show({ type: 'thread', order: o, shop })}
                           />
                         )}
 
-                        {shop?.phone ? (
-                          o.code ? null : (
-                            <Chat
-                              phone={shop.phone}
-                              text={'Halo, mau tanya pesanan #' + o.id.slice(0, 6).toUpperCase()}
-                            />
-                          )
-                        ) : (
-                          shop && (
-                            <button
-                              className="secondary small"
-                              onClick={() => show({ type: 'access', id: shop.id })}
-                            >
-                              Buka lapak contoh
-                            </button>
-                          )
+                        {o.status === 'Selesai' && (
+                          <ReceiptButton open={() => show({ type: 'receipt', id: o.id })} />
                         )}
+                        {shop?.phone && !o.code && (
+                          <Chat
+                            phone={shop.phone}
+                            text={'Halo, mau tanya pesanan #' + o.id.slice(0, 6).toUpperCase()}
+                          />
+                        )}
+                        {!!shop?.example && <span className="tag">Simulasi</span>}
                       </div>
                     </Order>
                   )
                 })}
               </div>
             ) : (
-              <Empty title="Belum ada pesanan" text="Riwayat pesanan ada di akun pembeli.">
-                <button className="primary" onClick={() => go(home)}>
-                  Jelajah lapak
+              <Empty
+                title={data.buyer ? 'Belum ada pesanan' : 'Masuk untuk melihat pesanan'}
+                text="Riwayat pesanan dan struk ada di akun pembeli."
+              >
+                <button className="primary" onClick={() => go(data.buyer ? home : '/akun')}>
+                  {data.buyer ? 'Jelajah lapak' : 'Masuk sebagai pembeli'}
                 </button>
               </Empty>
             )}
           </>
         )}
-        {page === 'Akun pembeli' && <Account buyer={data.buyer} done={refresh} go={go} />}
-        {route.tab && !data.owner && <Access data={data} done={enterShop} />}
+        {page === 'Akun pembeli' && !blocked && <Account buyer={data.buyer} done={refresh} go={go} />}
+        {route.tab && !data.owner && !blocked && <Access data={data} done={enterShop} />}
         {dashboard && (
-          <Merchant
-            {...{ data, go, refresh, notify, home }}
-            section={route.tab}
-            key={data.owner.id}
-            switchShop={() => show({ type: 'access' })}
-          />
+          <Merchant {...{ data, go, refresh, notify, home }} section={route.tab} key={data.owner.id} />
         )}
       </main>
       <footer className="container spread wrap">
@@ -634,12 +646,12 @@ function App() {
           done={async () => {
             setCart(null)
             go('/pesanan')
-            notify('Pesanan masuk ke lapak')
+            notify(modal.shop.example ? 'Simulasi selesai' : 'Pesanan masuk ke lapak')
             await refresh()
           }}
         />
       )}
-      {modal?.type === 'access' && <Access {...{ data, close }} initialId={modal.id} done={enterShop} />}
+      {modal?.type === 'receipt' && data.buyer && <Receipt id={modal.id} close={close} />}
       {message && (
         <div role="status" className="toast">
           <Check />
@@ -650,13 +662,43 @@ function App() {
   )
   async function enterShop() {
     const v = await refresh()
+    setCart(null)
     goCityOnly(v.owner.city)
-    go(route.tab && !modal ? route.path : '/lapak', v.owner.kind)
+    go(route.path, v.owner.kind)
   }
   function goCityOnly(c) {
     setCity(c)
     localStorage.city = c
   }
+}
+
+function SwitchRole({ owner, done }) {
+  const { run, error, busy } = useAction()
+  return (
+    <div className="stack">
+      <h2>{owner ? 'Masuk sebagai pembeli' : 'Masuk ke lapak'}</h2>
+      <p>
+        {owner
+          ? 'Kamu sedang masuk sebagai pelapak di ' + owner.name + '.'
+          : 'Kamu sedang masuk sebagai pembeli.'}{' '}
+        Keluar dulu untuk berganti peran di browser ini.
+      </p>
+      {!!owner?.example && <p className="notice">Sesi demo berakhir saat kamu keluar.</p>}
+      {error}
+      <button
+        className="primary"
+        disabled={busy}
+        onClick={() =>
+          run(async () => {
+            await api(owner ? 'access' : 'buyer', { mode: 'logout' })
+            await done()
+          })
+        }
+      >
+        {owner ? 'Keluar dari lapak' : 'Keluar dari akun pembeli'}
+      </button>
+    </div>
+  )
 }
 
 function CancelOrder({ order, close, refresh }) {
@@ -759,7 +801,9 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
       close={close}
     >
       {!review && <Contact shop={shop} />}
-      {review && !data.buyer ? (
+      {review && data.owner ? (
+        <SwitchRole owner={data.owner} done={refresh} />
+      ) : review && !data.buyer ? (
         <div className="stack">
           <p>Masuk atau daftar untuk melanjutkan. Pilihanmu di {shop.name} tetap tersimpan.</p>
           <BuyerForm done={refresh} />
@@ -800,7 +844,7 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
           </label>
           <p className="notice">
             {shop.example
-              ? 'Simulasi di lapak contoh.'
+              ? 'Simulasi di lapak contoh langsung selesai. Pesanan tidak dikirim ke penjual.'
               : 'Untuk pesanan pertama, kirim kode konfirmasi ke lapak lewat WhatsApp setelah memesan.'}{' '}
             Tidak ada pembayaran di aplikasi.
           </p>

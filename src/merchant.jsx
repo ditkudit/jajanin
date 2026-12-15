@@ -1,7 +1,9 @@
 import { ShopFields, EditShop, Verify, ThreadButton, Conversation } from './market'
+import { Reports, ReceiptButton, Receipt } from './reports'
 import React, { useState, useEffect } from 'react'
 import {
   Plus,
+  ChartColumn,
   LockKeyhole,
   ClipboardList,
   BookOpen,
@@ -18,9 +20,9 @@ import {
 import { Modal, api, Empty, useAction, Order, Chat, Quantities, pick, ItemImg } from './common'
 import { extract, price, total, calculate, categories, services } from './domain'
 
-export function Access({ data, initialId, close, done }) {
+export function Access({ data, done }) {
   const demo = data.shops.filter((s) => s.example)
-  const [mode, setMode] = useState(initialId ? 'demo' : 'login')
+  const [mode, setMode] = useState('login')
   const { run, busy, error } = useAction()
   function submit(e) {
     e.preventDefault()
@@ -49,7 +51,7 @@ export function Access({ data, initialId, close, done }) {
             <p>Coba catat pesanan, lihat menu terlaris, dan hitung modal dengan lapak contoh.</p>
             <label>
               Pilih lapak contoh
-              <select name="id" defaultValue={initialId}>
+              <select name="id">
                 {demo.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name} · {s.city}
@@ -57,7 +59,9 @@ export function Access({ data, initialId, close, done }) {
                 ))}
               </select>
             </label>
-            <p className="notice">Simulasi hanya terlihat di sesi browser ini. Gunakan data fiktif.</p>
+            <p className="notice">
+              Simulasi terpisah dari akun pembeli dan berakhir saat kamu keluar. Gunakan data fiktif.
+            </p>
           </>
         ) : (
           <>
@@ -94,12 +98,6 @@ export function Access({ data, initialId, close, done }) {
       </form>
     </>
   )
-  if (close)
-    return (
-      <Modal title="Lapak saya" close={close}>
-        {form}
-      </Modal>
-    )
   return (
     <section className="profilePage panel">
       <h1>Lapak Saya</h1>
@@ -108,7 +106,7 @@ export function Access({ data, initialId, close, done }) {
   )
 }
 
-export function Merchant({ data, go, refresh, notify, switchShop, home, section }) {
+export function Merchant({ data, go, refresh, notify, home, section }) {
   const shop = data.owner
   const service = shop.kind === 'Jasa'
   const catalog = service ? 'Layanan' : 'Menu'
@@ -129,6 +127,9 @@ export function Merchant({ data, go, refresh, notify, switchShop, home, section 
   }, [])
   useEffect(() => {
     show(null)
+    document
+      .querySelector('.dashboard .tabs .on')
+      ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [section])
   const close = () => show(null)
   const after = async (text) => {
@@ -165,11 +166,6 @@ export function Merchant({ data, go, refresh, notify, switchShop, home, section 
           </p>
         </div>
         <div className="row wrap">
-          {!!shop.example && (
-            <button className="secondary" onClick={switchShop}>
-              Ganti / daftar
-            </button>
-          )}
           {!shop.example && (
             <button className="secondary" onClick={() => show({ type: 'profile' })}>
               <PenLine />
@@ -186,23 +182,26 @@ export function Merchant({ data, go, refresh, notify, switchShop, home, section 
           </button>
         </div>
       </div>
-      <div className="stats">
-        <div>
-          <p>Pesanan aktif</p>
-          <h2>{open.length}</h2>
+      {tab !== 'Laporan' && (
+        <div className="stats">
+          <div>
+            <p>Pesanan aktif</p>
+            <h2>{open.length}</h2>
+          </div>
+          <div>
+            <p>Omzet 7 hari</p>
+            <h2>{price(completed.reduce((n, o) => n + total(o.items), 0))}</h2>
+          </div>
+          <div>
+            <p>{catalog} terlaris</p>
+            <h3>{products[0]?.sold ? products[0].name : 'Belum ada'}</h3>
+          </div>
         </div>
-        <div>
-          <p>Omzet 7 hari</p>
-          <h2>{price(completed.reduce((n, o) => n + total(o.items), 0))}</h2>
-        </div>
-        <div>
-          <p>{catalog} terlaris</p>
-          <h3>{products[0]?.sold ? products[0].name : 'Belum ada'}</h3>
-        </div>
-      </div>
+      )}
       <div className="tabs top">
         {[
           ['Pesanan', ClipboardList, '/lapak'],
+          ['Laporan', ChartColumn, '/lapak/laporan'],
           ['Chat masuk', Inbox, '/lapak/chat'],
           [catalog, BookOpen, '/lapak/katalog'],
           ['Kalkulator HPP', Calculator, '/lapak/hpp'],
@@ -220,6 +219,10 @@ export function Merchant({ data, go, refresh, notify, switchShop, home, section 
         ))}
       </div>
       {error}
+      {tab === 'Laporan' && (
+        <Reports shop={shop} orders={dash.orders} open={(id) => show({ type: 'receipt', id })} />
+      )}
+      {modal?.type === 'receipt' && <Receipt id={modal.id} close={close} />}
       {tab === 'Pesanan' && (
         <>
           <div className="spread wrap heading">
@@ -239,6 +242,9 @@ export function Merchant({ data, go, refresh, notify, switchShop, home, section 
               {shown.map((o) => (
                 <Order key={o.id} order={o}>
                   <div className="row wrap">
+                    {o.status === 'Selesai' && (
+                      <ReceiptButton open={() => show({ type: 'receipt', id: o.id })} />
+                    )}
                     {!!o.online && (
                       <ThreadButton order={o} open={() => show({ type: 'thread', order: o })} />
                     )}
@@ -368,11 +374,7 @@ export function Merchant({ data, go, refresh, notify, switchShop, home, section 
               <h3>{catalog} lapak</h3>
               <p>Diurutkan dari pesanan selesai selama 7 hari.</p>
             </div>
-            {shop.example ? (
-              <button className="secondary" onClick={switchShop}>
-                Daftar untuk buat menu
-              </button>
-            ) : (
+            {!shop.example && (
               <button className="primary" onClick={() => show({ type: 'product' })}>
                 <Plus />
                 Tambah {service ? 'layanan' : 'menu'}
@@ -381,7 +383,7 @@ export function Merchant({ data, go, refresh, notify, switchShop, home, section 
           </div>
           {shop.example ? (
             <p className="notice">
-              Menu contoh tetap. Angka penjualan mencakup data contoh dan pesanan selesai dari sesi ini.
+              Katalog contoh tetap. Keluar dari demo dan daftar lapak untuk membuat katalog sendiri.
             </p>
           ) : null}
           {products.map((p, i) => (

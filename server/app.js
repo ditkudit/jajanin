@@ -29,6 +29,7 @@ export function openApp(file, env = process.env) {
       'CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, shop TEXT REFERENCES shops(id), name TEXT, category TEXT, price INTEGER, photo TEXT, base INTEGER DEFAULT 0, keywords TEXT, available INTEGER DEFAULT 1)',
       'CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, owner TEXT, expires INTEGER)',
       'CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, shop TEXT REFERENCES shops(id), customer TEXT, scope TEXT, name TEXT, phone TEXT, items TEXT, note TEXT, channel TEXT, status TEXT, created INTEGER, finished INTEGER)',
+      'CREATE TABLE IF NOT EXISTS receipt_shops(orderId TEXT PRIMARY KEY REFERENCES orders(id), snapshot TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS recipes(id TEXT PRIMARY KEY, scope TEXT, data TEXT)',
       'CREATE TABLE IF NOT EXISTS inbox(ref TEXT PRIMARY KEY, shop TEXT, channel TEXT, sender TEXT, body TEXT, parsed TEXT, created INTEGER, archived INTEGER DEFAULT 0)',
       'CREATE INDEX IF NOT EXISTS customer_orders ON orders(customer)',
@@ -131,10 +132,16 @@ export function openApp(file, env = process.env) {
         cleanup = now + 3600000
       }
       const sid = req.headers.cookie?.match(/(?:^|; *)jajan=([a-f0-9]{64})(?:;|$)/)?.[1]
+      // Reject legacy sessions that still carry both roles.
       const session =
-        sid && one('SELECT owner,buyer,guest FROM sessions WHERE id=? AND expires>?', sid, now)
+        sid &&
+        one(
+          'SELECT owner,buyer,guest FROM sessions WHERE id=? AND expires>? AND (owner IS NULL OR buyer IS NULL)',
+          sid,
+          now,
+        )
       const guest = session ? session.guest || sid : token()
-      function renew(owner, buyer) {
+      function renew(role, id) {
         const next = token()
         if (session)
           check(
@@ -145,9 +152,9 @@ export function openApp(file, env = process.env) {
         run(
           'INSERT INTO sessions(id,owner,buyer,guest,expires) VALUES(?,?,?,?,?)',
           next,
-          owner || null,
-          buyer || null,
-          guest,
+          role === 'owner' ? id : null,
+          role === 'buyer' ? id : null,
+          session ? token() : guest,
           now + 30 * day,
         )
         res.setHeader(
@@ -172,7 +179,7 @@ export function openApp(file, env = process.env) {
       const scope = owner && scopeFor(owner, visitor)
       const route = req.method + ' ' + pathname
       if (route === 'GET /api/state') {
-        if (!session) renew(null, null)
+        if (!session) renew()
         const shops = all(
           'SELECT ' + publicShop + ' FROM shops WHERE example=0 OR ?=1',
           env.DEMO === '0' ? 0 : 1,
@@ -194,26 +201,46 @@ export function openApp(file, env = process.env) {
           }))
           .sort((a, b) => b.sold - a.sold)
 
-        const orders = all(
-          "SELECT id,shop,items,created,status,note,(SELECT code FROM confirmations WHERE orderId=orders.id) AS code,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='seller' AND seen=0) AS unread FROM orders WHERE customer=? ORDER BY created DESC",
-          visitor,
-        ).map(parseOrder)
+        const orders = buyer
+          ? all(
+              "SELECT id,shop,items,created,status,note,(SELECT code FROM confirmations WHERE orderId=orders.id) AS code,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='seller' AND seen=0) AS unread FROM orders WHERE customer=? ORDER BY created DESC",
+              buyer.id,
+            ).map(parseOrder)
+          : []
         return send({ shops, products, orders, owner: owner || null, buyer })
       }
       if (route === 'POST /api/buyer') {
+        check(!session?.owner, 'Keluar dari lapak sebelum masuk sebagai pembeli.', 403)
+        check(!buyer || b.mode === 'logout', 'Keluar dari akun pembeli terlebih dahulu.', 409)
         const id = b.mode === 'logout' ? null : await authenticate({ b, db, limit, ip, buyer: true })
-        renew(owner?.example ? null : owner?.id, id)
+        renew('buyer', id)
         return send({ ok: true })
       }
       if (route === 'POST /api/access') {
+        check(!session?.buyer, 'Keluar dari akun pembeli sebelum masuk ke lapak.', 403)
+        check(!owner || b.mode === 'logout', 'Keluar dari lapak terlebih dahulu.', 409)
         let id = null
         if (b.mode === 'demo') {
           const store = shopById(b.id)
           check(store?.example, 'Lapak contoh tidak tersedia.')
           id = store.id
         } else if (b.mode !== 'logout') id = await authenticate({ b, db, limit, ip, buyer: false })
-        renew(id, buyer?.id)
+        renew('owner', id)
         return send({ ok: true })
+      }
+      if (route === 'GET /api/receipt') {
+        check(owner || buyer, 'Masuk untuk membuka struk.', 401)
+        const order = one(
+          "SELECT o.id,o.shop,o.name,o.items,o.channel,o.finished,r.snapshot FROM orders o LEFT JOIN receipt_shops r ON r.orderId=o.id WHERE o.id=? AND o.status='Selesai' AND (o.scope=? OR o.customer=?)",
+          str(searchParams.get('id'), 64, true),
+          scope || null,
+          buyer?.id || null,
+        )
+        check(order, 'Struk tidak tersedia.', 404)
+        const { snapshot, ...details } = order
+        const shop = snapshot ? JSON.parse(snapshot) : shopById(order.shop)
+        check(shop, 'Struk tidak tersedia.', 404)
+        return send({ ...parseOrder(details), shop })
       }
       if (pathname === '/api/chat')
         return send(chat({ db, scope, buyer, route, b, query: searchParams, limit, ip }))
@@ -279,6 +306,7 @@ export function openApp(file, env = process.env) {
         const store = placing ? shopById(b.shop) : owner
         check(store, 'Lapak tidak ditemukan.')
         const target = scopeFor(store, visitor)
+        const simulated = placing && store.example
         const channel = placing ? 'Jajanin' : b.channel
         check(placing || ['WhatsApp', 'Instagram', 'Langsung'].includes(channel))
         check(
@@ -302,19 +330,17 @@ export function openApp(file, env = process.env) {
         const phone = placing ? buyer.phone : str(b.phone || '', 32)
         const note = str(b.note || '', 700)
         let confirm = false
-        if (placing) {
+        if (placing && !simulated) {
           const active = all(
-            "SELECT shop,items,created FROM orders WHERE customer=? AND status IN ('Baru','Diproses')",
+            "SELECT shop,items,created FROM orders WHERE customer=? AND scope=shop AND status IN ('Baru','Diproses')",
             buyer.id,
           )
           check(active.length < 5, 'Selesaikan pesanan aktif dulu.', 429)
-          confirm =
-            !store.example &&
-            !one(
-              "SELECT id FROM orders WHERE customer=? AND shop=? AND status='Selesai'",
-              buyer.id,
-              store.id,
-            )
+          confirm = !one(
+            "SELECT id FROM orders WHERE customer=? AND shop=? AND status='Selesai'",
+            buyer.id,
+            store.id,
+          )
           const comparable = (xs) => JSON.stringify(xs.map((i) => [i.id, i.qty]).sort())
           check(
             !active.some(
@@ -354,9 +380,9 @@ export function openApp(file, env = process.env) {
             JSON.stringify(items),
             note,
             channel,
-            'Baru',
+            simulated ? 'Selesai' : 'Baru',
             now,
-            null,
+            simulated ? now : null,
           )
           if (confirm)
             run(
@@ -401,12 +427,27 @@ export function openApp(file, env = process.env) {
           }
           run('DELETE FROM confirmations WHERE orderId=?', id)
         }
-        run(
-          'UPDATE orders SET status=?,finished=? WHERE id=?',
-          b.status,
-          b.status === 'Selesai' ? now : null,
-          id,
-        )
+        db.exec('BEGIN IMMEDIATE')
+        try {
+          if (b.status === 'Selesai') {
+            const { name, address, area, city, province, phone, example } = owner
+            run(
+              'INSERT INTO receipt_shops(orderId,snapshot) VALUES(?,?)',
+              id,
+              JSON.stringify({ name, address, area, city, province, phone, example }),
+            )
+          }
+          run(
+            'UPDATE orders SET status=?,finished=? WHERE id=?',
+            b.status,
+            b.status === 'Selesai' ? now : null,
+            id,
+          )
+          db.exec('COMMIT')
+        } catch (e) {
+          db.exec('ROLLBACK')
+          throw e
+        }
         return send({ ok: true })
       }
       if (route === 'POST /api/recipe') {
