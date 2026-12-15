@@ -11,6 +11,19 @@ const p = await browser.newPage()
 const url = 'http://127.0.0.1:' + server.address().port
 const click = (name) => p.getByRole('button', { name, exact: true }).first().click()
 const fill = (name, s) => p.getByLabel(name, { exact: true }).first().fill(s)
+async function checkTheme(accent) {
+  const colors = await p.evaluate(async () => {
+    const primary = document.querySelector('.search .primary')
+    const style = getComputedStyle(primary)
+    await Promise.all(primary.getAnimations().map((animation) => animation.finished))
+    return [
+      style.backgroundColor,
+      getComputedStyle(document.querySelector('.brand')).color,
+      getComputedStyle(document.querySelector('.chip.active')).backgroundColor,
+    ]
+  })
+  assert.deepEqual(colors, [accent, accent, accent])
+}
 const shot = async (name) => {
   await p.waitForTimeout(800)
   await p.screenshot({ path: '.work/' + name + '.png' })
@@ -38,12 +51,15 @@ try {
     )
   }
   await p.setViewportSize({ width: 1280, height: 880 })
+  await checkTheme('rgb(251, 87, 35)')
   await click('Jasa')
   await shot('services')
+  await checkTheme('rgb(20, 127, 108)')
   await click('Tambah Cuci Sepatu Premium')
   await p.getByText('Daftar layanan', { exact: true }).waitFor()
   await p.getByRole('button', { name: 'Tutup', exact: true }).first().click()
   await click('Makanan')
+  await checkTheme('rgb(251, 87, 35)')
   await click('Favorit Ayam Geprek Sambal Bawang')
   await click('Favorit')
   await click('Tambah Ayam Geprek Sambal Bawang')

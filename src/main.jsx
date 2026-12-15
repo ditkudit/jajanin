@@ -8,7 +8,7 @@ import {
   LocationPicker,
 } from './market'
 import { UserRound, Wrench, WashingMachine, Footprints, Sparkles, Monitor, Boxes } from 'lucide-react'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowRight,
@@ -78,6 +78,14 @@ function App() {
   const [cart, setCart] = useState(null)
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
+  const theme = (page === 'Lapak Saya' && data?.owner?.kind) || kind
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.dataset.kategori = theme
+    document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root)
+      .getPropertyValue('--surface')
+      .trim()
+  }, [theme])
   const timer = useRef()
   const notify = (text) => {
     clearTimeout(timer.current)
@@ -183,7 +191,7 @@ function App() {
       <header>
         <div className="container topbar">
           <button className="brand" onClick={() => go('Jelajah')}>
-            <img src="/logo.svg" alt="" />
+            <span className="brandIcon" aria-hidden="true" />
             Jajanin
           </button>
           <span className="divider" />
