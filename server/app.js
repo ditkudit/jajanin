@@ -1,10 +1,11 @@
+import { upgrade, check, str, num, profile, publicShop, authenticate, limiter, chat } from './market.js'
 import { DatabaseSync } from 'node:sqlite'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomUUID, randomInt } from 'node:crypto'
 import { seed } from './seed.js'
 import { signed, ingest } from './webhook.js'
-import { categories } from '../src/domain.js'
+import { categories, services } from '../src/domain.js'
 
 const day = 86400000
 const types = {
@@ -16,20 +17,7 @@ const types = {
   '.webp': 'image/webp',
   '.txt': 'text/plain; charset=utf-8',
 }
-function check(valid, message = 'Periksa kembali isianmu.', status = 400) {
-  if (!valid) throw Object.assign(new Error(message), { status })
-}
-function str(value, max, required = false) {
-  check(typeof value === 'string' && value.trim().length <= max && (!required || value.trim()))
-  return value.trim()
-}
-function num(value, min = 0, max = 1000000000) {
-  check(Number.isInteger(value) && value >= min && value <= max)
-  return value
-}
-const publicShop = 'id,name,city,area,phone,example'
 const parseOrder = (o) => ({ ...o, items: JSON.parse(o.items) })
-const contact = (phone) => phone.replace(/\D/g, '').replace(/^0/, '62')
 const token = () => randomBytes(32).toString('hex')
 
 export function openApp(file, env = process.env) {
@@ -48,6 +36,7 @@ export function openApp(file, env = process.env) {
       'CREATE INDEX IF NOT EXISTS sales_dates ON orders(finished)',
     ].join(';'),
   )
+  upgrade(db, file)
   if (env.DEMO !== '0') seed(db)
   const all = (sql, ...args) => db.prepare(sql).all(...args)
   const one = (sql, ...args) => db.prepare(sql).get(...args)
@@ -59,19 +48,24 @@ export function openApp(file, env = process.env) {
       aliases: p.keywords.split(','),
     }))
   const scopeFor = (store, sid) => (store.example ? store.id + '@' + sid : store.id)
-  const logins = new Map()
+  const limit = limiter()
+  let cleanup = 0
   return async function handle(req, res) {
-    const { pathname, searchParams } = new URL(req.url, 'http://localhost')
     const send = (value, code = 200, type = 'application/json') => {
       res.writeHead(code, {
         'Content-Type': type,
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
+        'X-Frame-Options': 'DENY',
+        'Permissions-Policy': 'geolocation=(self), microphone=(), camera=()',
+        'Content-Security-Policy':
+          "default-src 'self'; script-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
       })
       res.end(type === 'application/json' ? JSON.stringify(value) : value)
     }
     try {
+      const { pathname, searchParams } = new URL(req.url, 'http://localhost')
       if (!pathname.startsWith('/api/')) {
         const path = pathname === '/' ? '/index.html' : pathname
         check(
@@ -83,11 +77,19 @@ export function openApp(file, env = process.env) {
         check(data, 'Tidak ditemukan', 404)
         return send(data, 200, types[extname(path)])
       }
+      const ip =
+        (env.SECURE_COOKIE === '1' && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) ||
+        req.socket.remoteAddress
+      if (pathname !== '/api/meta') limit('api:' + ip, 360)
       const chunks = []
       let size = 0
       for await (const chunk of req) {
         size += chunk.length
-        check(size < 1500000, 'Ukuran data terlalu besar.', 413)
+        check(
+          size < (['/api/product', '/api/meta'].includes(pathname) ? 1500000 : 64000),
+          'Ukuran data terlalu besar.',
+          413,
+        )
         chunks.push(chunk)
       }
       const raw = Buffer.concat(chunks)
@@ -112,29 +114,54 @@ export function openApp(file, env = process.env) {
         return send({ ok: true })
       }
       check(
-        get ||
-          (req.method === 'POST' &&
-            req.headers['content-type']?.startsWith('application/json') &&
-            (!req.headers.origin || new URL(req.headers.origin).host === req.headers.host)),
+        req.headers['sec-fetch-site'] !== 'cross-site' &&
+          (get ||
+            (req.method === 'POST' &&
+              req.headers['content-type']?.startsWith('application/json') &&
+              (!req.headers.origin || new URL(req.headers.origin).host === req.headers.host))),
         'Permintaan ditolak.',
         403,
       )
       const b = get ? {} : JSON.parse(raw)
-      check(b && typeof b === 'object')
-      let sid = req.headers.cookie?.match(/(?:^|; *)jajan=([a-f0-9]{64})(?:;|$)/)?.[1]
+
+      check(b && typeof b === 'object' && !Array.isArray(b))
       const now = Date.now()
-      const session = sid && one('SELECT owner FROM sessions WHERE id=? AND expires>?', sid, now)
-      if (!session) {
-        sid = token()
-        run('INSERT INTO sessions(id,expires) VALUES(?,?)', sid, now + 30 * day)
+      if (now > cleanup) {
+        run('DELETE FROM sessions WHERE expires<=?', now)
+        cleanup = now + 3600000
+      }
+      const sid = req.headers.cookie?.match(/(?:^|; *)jajan=([a-f0-9]{64})(?:;|$)/)?.[1]
+      const session =
+        sid && one('SELECT owner,buyer,guest FROM sessions WHERE id=? AND expires>?', sid, now)
+      const guest = session ? session.guest || sid : token()
+      function renew(owner, buyer) {
+        const next = token()
+        if (session)
+          check(
+            run('DELETE FROM sessions WHERE id=?', sid).changes,
+            'Sesi berubah. Silakan masuk ulang.',
+            401,
+          )
+        run(
+          'INSERT INTO sessions(id,owner,buyer,guest,expires) VALUES(?,?,?,?,?)',
+          next,
+          owner || null,
+          buyer || null,
+          guest,
+          now + 30 * day,
+        )
         res.setHeader(
           'Set-Cookie',
           'jajan=' +
-            sid +
+            next +
             '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000' +
             (env.SECURE_COOKIE === '1' ? '; Secure' : ''),
         )
       }
+      const buyer = session?.buyer
+        ? one('SELECT id,name,phone FROM buyers WHERE id=?', session.buyer)
+        : null
+      const visitor = buyer?.id || guest
       const shopById = (id) =>
         one(
           'SELECT ' + publicShop + ' FROM shops WHERE id=? AND (example=0 OR ?=1)',
@@ -142,9 +169,10 @@ export function openApp(file, env = process.env) {
           env.DEMO === '0' ? 0 : 1,
         )
       const owner = session?.owner && shopById(session.owner)
-      const scope = owner && scopeFor(owner, sid)
+      const scope = owner && scopeFor(owner, visitor)
       const route = req.method + ' ' + pathname
       if (route === 'GET /api/state') {
+        if (!session) renew(null, null)
         const shops = all(
           'SELECT ' + publicShop + ' FROM shops WHERE example=0 OR ?=1',
           env.DEMO === '0' ? 0 : 1,
@@ -153,7 +181,7 @@ export function openApp(file, env = process.env) {
         for (const row of all(
           'SELECT items FROM orders WHERE finished>=? AND (scope=shop OR scope=shop||?)',
           now - 7 * day,
-          '@' + sid,
+          '@' + visitor,
         )) {
           for (const { id, qty } of JSON.parse(row.items)) sales[id] = (sales[id] || 0) + qty
         }
@@ -165,67 +193,63 @@ export function openApp(file, env = process.env) {
             sold: base + (sales[p.id] || 0),
           }))
           .sort((a, b) => b.sold - a.sold)
+
         const orders = all(
-          'SELECT id,shop,items,created,status,note FROM orders WHERE customer=? ORDER BY created DESC',
-          sid,
+          "SELECT id,shop,items,created,status,note,(SELECT code FROM confirmations WHERE orderId=orders.id) AS code,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='seller' AND seen=0) AS unread FROM orders WHERE customer=? ORDER BY created DESC",
+          visitor,
         ).map(parseOrder)
-        return send({ shops, products, orders, owner: owner || null })
+        return send({ shops, products, orders, owner: owner || null, buyer })
+      }
+      if (route === 'POST /api/buyer') {
+        const id = b.mode === 'logout' ? null : await authenticate({ b, db, limit, ip, buyer: true })
+        renew(owner?.example ? null : owner?.id, id)
+        return send({ ok: true })
       }
       if (route === 'POST /api/access') {
-        let id
+        let id = null
         if (b.mode === 'demo') {
           const store = shopById(b.id)
           check(store?.example, 'Lapak contoh tidak tersedia.')
           id = store.id
-        } else if (b.mode === 'logout') {
-          id = null
-        } else {
-          const username = str(b.username, 36, true).toLowerCase()
-          const password = str(b.password, 128, true)
-          check(/^[a-z0-9._-]{3,36}$/.test(username), 'Nama pengguna minimal 3 karakter tanpa spasi.')
-          const found = one('SELECT id,password FROM shops WHERE username=?', username)
-          if (b.mode === 'register') {
-            check(!found, 'Nama pengguna sudah dipakai.')
-            check(password.length >= 8, 'Gunakan setidaknya 8 karakter untuk kata sandi.')
-            const phone = contact(str(b.phone, 24, true))
-            check(/^628\d{7,12}$/.test(phone), 'Gunakan nomor WhatsApp Indonesia yang valid.')
-            id = randomUUID()
-            const key = scryptSync(password, id, 64).toString('hex')
-            let city = str(b.city, 45, true)
-              .toLowerCase()
-              .replace(/(^|\s)\S/g, (x) => x.toUpperCase())
-            run(
-              'INSERT INTO shops(id,name,city,area,phone,username,password) VALUES(?,?,?,?,?,?,?)',
-              id,
-              str(b.name, 60, true),
-              city,
-              str(b.area, 50, true),
-              phone,
-              username,
-              key,
-            )
-          } else {
-            const attempts = (logins.get(username) || []).filter((t) => t > now - 60000)
-            check(attempts.length < 8, 'Terlalu banyak percobaan. Coba lagi sebentar.', 429)
-            logins.set(username, [...attempts, now])
-            const key = scryptSync(password, found?.id || 'missing', 64)
-            check(
-              found && timingSafeEqual(key, Buffer.from(found.password, 'hex')),
-              'Nama pengguna atau kata sandi salah.',
-              401,
-            )
-            id = found.id
-            logins.delete(username)
-          }
-        }
-        run('UPDATE sessions SET owner=? WHERE id=?', id, sid)
+        } else if (b.mode !== 'logout') id = await authenticate({ b, db, limit, ip, buyer: false })
+        renew(id, buyer?.id)
+        return send({ ok: true })
+      }
+      if (pathname === '/api/chat')
+        return send(chat({ db, scope, buyer, route, b, query: searchParams, limit, ip }))
+      if (route === 'POST /api/profile') {
+        check(owner && !owner.example, 'Masuk dengan akun pemilik lapak.', 403)
+        check(
+          b.kind === owner.kind || !one('SELECT id FROM products WHERE shop=?', owner.id),
+          'Jenis usaha tidak bisa diubah setelah katalog dibuat.',
+        )
+        run(
+          'UPDATE shops SET name=?,city=?,area=?,phone=?,province=?,kind=?,address=?,lat=?,lng=?,about=?,hours=? WHERE id=?',
+          ...profile(b),
+          owner.id,
+        )
+        return send({ ok: true })
+      }
+      if (route === 'POST /api/cancel') {
+        check(buyer, 'Masuk sebagai pembeli.', 401)
+        const id = str(b.id, 64, true)
+        check(
+          run(
+            "UPDATE orders SET status='Batal' WHERE status='Baru' AND customer=? AND id=?",
+            buyer.id,
+            id,
+          ).changes,
+          'Pesanan tidak bisa dibatalkan.',
+          409,
+        )
+        run('DELETE FROM confirmations WHERE orderId=?', id)
         return send({ ok: true })
       }
       const placing = route === 'POST /api/buy'
       check(placing || owner, 'Masuk ke lapak terlebih dahulu.', 401)
       if (route === 'GET /api/dashboard') {
         const orders = all(
-          'SELECT id,name,phone,items,note,status,channel,created,finished FROM orders WHERE scope=? ORDER BY created DESC',
+          "SELECT id,name,phone,items,note,status,channel,created,finished,EXISTS(SELECT 1 FROM buyers WHERE id=orders.customer) AS online,EXISTS(SELECT 1 FROM confirmations WHERE orderId=orders.id) AS pending,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='buyer' AND seen=0) AS unread FROM orders WHERE scope=? ORDER BY created DESC",
           scope,
         ).map(parseOrder)
         const recipes = all('SELECT * FROM recipes WHERE scope=? ORDER BY rowid DESC', scope).map(
@@ -247,15 +271,21 @@ export function openApp(file, env = process.env) {
         })
       }
       if (placing || route === 'POST /api/record') {
+        if (placing) {
+          check(buyer, 'Masuk sebagai pembeli untuk memesan.', 401)
+          limit('buy:' + buyer.id, 8, 600000)
+          limit('orders:' + ip, 32, 600000)
+        }
         const store = placing ? shopById(b.shop) : owner
         check(store, 'Lapak tidak ditemukan.')
-        const target = scopeFor(store, sid)
+        const target = scopeFor(store, visitor)
         const channel = placing ? 'Jajanin' : b.channel
-        check(['Jajanin', 'WhatsApp', 'Instagram', 'Langsung'].includes(channel))
+        check(placing || ['WhatsApp', 'Instagram', 'Langsung'].includes(channel))
         check(
           Array.isArray(b.items) && b.items.length > 0 && b.items.length <= 80,
           'Pilih minimal satu menu.',
         )
+        check(b.items.every((i) => i && typeof i === 'object'))
         check(new Set(b.items.map((i) => i.id)).size === b.items.length)
         const items = b.items.map((item) => {
           const p = one(
@@ -265,16 +295,38 @@ export function openApp(file, env = process.env) {
           )
           check(p, 'Salah satu menu tidak tersedia. Muat ulang dan pilih lagi.')
           check(p.price === item.price, 'Harga menu berubah. Muat ulang dan periksa ulang pesanan.')
-          return { ...p, qty: num(item.qty, 1, 999) }
+          return { ...p, qty: num(item.qty, 1, placing ? 100 : 999) }
         })
-        const name = str(b.name, 80, true),
-          phone = str(b.phone || '', 32),
-          note = str(b.note || '', 700)
-        if (placing && !store.example)
-          check(
-            /^628\d{7,12}$/.test(contact(phone)),
-            'Nomor WhatsApp perlu diisi agar lapak bisa menghubungimu.',
+
+        const name = placing ? buyer.name : str(b.name, 80, true)
+        const phone = placing ? buyer.phone : str(b.phone || '', 32)
+        const note = str(b.note || '', 700)
+        let confirm = false
+        if (placing) {
+          const active = all(
+            "SELECT shop,items,created FROM orders WHERE customer=? AND status IN ('Baru','Diproses')",
+            buyer.id,
           )
+          check(active.length < 5, 'Selesaikan pesanan aktif dulu.', 429)
+          confirm =
+            !store.example &&
+            !one(
+              "SELECT id FROM orders WHERE customer=? AND shop=? AND status='Selesai'",
+              buyer.id,
+              store.id,
+            )
+          const comparable = (xs) => JSON.stringify(xs.map((i) => [i.id, i.qty]).sort())
+          check(
+            !active.some(
+              (o) =>
+                o.shop === store.id &&
+                (confirm ||
+                  (now - o.created < 120000 && comparable(JSON.parse(o.items)) === comparable(items))),
+            ),
+            'Pesanan masih aktif. Cek Pesanan sebelum memesan lagi.',
+            409,
+          )
+        }
         const id = randomUUID()
         db.exec('BEGIN IMMEDIATE')
         try {
@@ -295,7 +347,7 @@ export function openApp(file, env = process.env) {
             'INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
             id,
             store.id,
-            placing ? sid : null,
+            placing ? buyer.id : null,
             target,
             name,
             phone,
@@ -306,6 +358,12 @@ export function openApp(file, env = process.env) {
             now,
             null,
           )
+          if (confirm)
+            run(
+              'INSERT INTO confirmations(orderId,code) VALUES(?,?)',
+              id,
+              String(randomInt(100000, 1000000)),
+            )
           db.exec('COMMIT')
         } catch (e) {
           db.exec('ROLLBACK')
@@ -329,6 +387,20 @@ export function openApp(file, env = process.env) {
         const order = one('SELECT status FROM orders WHERE id=? AND scope=?', id, scope)
         const next = { Baru: ['Diproses', 'Batal'], Diproses: ['Selesai', 'Batal'] }
         check(next[order?.status]?.includes(b.status), 'Status pesanan sudah berubah.')
+        if (one('SELECT 1 FROM confirmations WHERE orderId=?', id)) {
+          if (b.status === 'Diproses') {
+            limit('code:' + id, 6, 600000)
+            check(
+              one(
+                'SELECT 1 FROM confirmations WHERE orderId=? AND code=?',
+                id,
+                str(b.code || '', 6, true),
+              ),
+              'Kode konfirmasi tidak sesuai.',
+            )
+          }
+          run('DELETE FROM confirmations WHERE orderId=?', id)
+        }
         run(
           'UPDATE orders SET status=?,finished=? WHERE id=?',
           b.status,
@@ -366,7 +438,17 @@ export function openApp(file, env = process.env) {
         } else {
           const photo = str(b.photo || '', 1000000)
           check(!photo || /^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(photo), 'Foto tidak valid.')
-          check(categories.includes(b.category))
+          if (photo) {
+            const image = Buffer.from(photo.slice(23), 'base64')
+            check(
+              image.length > 20 &&
+                image.toString('ascii', 0, 4) === 'RIFF' &&
+                image.toString('ascii', 8, 12) === 'WEBP' &&
+                image.readUInt32LE(4) === image.length - 8,
+              'Berkas WebP tidak valid.',
+            )
+          }
+          check((owner.kind === 'Jasa' ? services : categories).includes(b.category))
           const name = str(b.name, 72, true)
           check(
             !one(
@@ -383,11 +465,14 @@ export function openApp(file, env = process.env) {
             num(b.price, 1, 100000000),
             photo,
             str(b.keywords || '', 240),
+            str(b.description ?? '', 500),
+            str(b.unit ?? '', 36),
+            str(b.duration ?? '', 60),
           ]
           if (b.id)
             check(
               run(
-                'UPDATE products SET name=?,category=?,price=?,photo=?,keywords=? WHERE id=? AND shop=?',
+                'UPDATE products SET name=?,category=?,price=?,photo=?,keywords=?,description=?,unit=?,duration=? WHERE id=? AND shop=?',
                 ...values,
                 str(b.id, 64),
                 owner.id,
@@ -395,7 +480,7 @@ export function openApp(file, env = process.env) {
             )
           else
             run(
-              'INSERT INTO products(name,category,price,photo,keywords,id,shop) VALUES(?,?,?,?,?,?,?)',
+              'INSERT INTO products(name,category,price,photo,keywords,description,unit,duration,id,shop) VALUES(?,?,?,?,?,?,?,?,?,?)',
               ...values,
               randomUUID(),
               owner.id,
@@ -406,7 +491,7 @@ export function openApp(file, env = process.env) {
       send({ error: 'Tidak ditemukan.' }, 404)
     } catch (e) {
       const status = e.status || (e instanceof SyntaxError ? 400 : 500)
-      if (status === 500) console.error(e)
+      if (status === 500) console.error('Gagal memproses permintaan', e.code || e.name)
       send({ error: e.status ? e.message : 'Permintaan gagal diproses. Silakan coba lagi.' }, status)
     }
   }

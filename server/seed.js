@@ -136,14 +136,110 @@ const menus = [
     ],
   ],
 ]
+menus.push([
+  'Dapur Tapis',
+  'Enggal',
+  [
+    ['Nasi Goreng Kampung', 0, 19000, 0, 80],
+    ['Es Teh Manis', 4, 6000, 49, 42],
+  ],
+])
+const serviceList = [
+  [
+    'Kinclong Studio',
+    'Dago',
+    'Cuci Sepatu Premium',
+    'Cuci sepatu',
+    35000,
+    'pasang',
+    '2 hari',
+    'Pembersihan bagian luar, dalam, dan tali. Termasuk pengeringan.',
+    'shoes',
+  ],
+  [
+    'Beresin',
+    'Cihapit',
+    'Bersih Rumah',
+    'Kebersihan',
+    90000,
+    'kunjungan',
+    '2 jam',
+    'Sapu, pel, dan bersihkan permukaan. Alat kebersihan sudah termasuk.',
+    'clean',
+  ],
+  [
+    'Roda Siaga',
+    'Lengkong',
+    'Mekanik Panggilan',
+    'Bengkel',
+    65000,
+    'kunjungan',
+    '45 menit',
+    'Pemeriksaan motor di lokasi pelanggan. Suku cadang dihitung terpisah.',
+    'motor',
+  ],
+  [
+    'Lipat Rapi',
+    'Sukajadi',
+    'Laundry Kilat',
+    'Laundry',
+    15000,
+    'kg',
+    '6 jam',
+    'Cuci, kering, dan lipat untuk pakaian harian.',
+    'wash',
+  ],
+]
 export function seed(db) {
+  for (const [
+    index,
+    [name, area, title, category, price, unit, duration, description, image],
+  ] of serviceList.entries()) {
+    for (const [city, province, neighborhood] of [
+      ['Bandung', 'Jawa Barat', area],
+      ['Bandar Lampung', 'Lampung', ['Kedaton', 'Sukarame', 'Rajabasa', 'Enggal'][index]],
+      ['Jakarta', 'Daerah Khusus Ibukota Jakarta', 'Tebet'],
+      ['Surabaya', 'Jawa Timur', 'Gubeng'],
+    ]) {
+      const id = 'jasa-' + city + '-' + index
+      db.prepare(
+        "INSERT OR IGNORE INTO shops(id,name,city,province,area,example,kind,hours) VALUES(?,?,?,?,?,1,'Jasa','Senin–Sabtu, 08.00–17.00')",
+      ).run(id, name, city, province, neighborhood)
+      db.prepare(
+        'INSERT OR IGNORE INTO products(id,shop,name,category,price,unit,duration,description,photo,base,keywords) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      ).run(
+        id + '-1',
+        id,
+        title,
+        category,
+        price,
+        unit,
+        duration,
+        description,
+        '/services/' + image + '.svg',
+        99 - index * 12,
+        category,
+      )
+    }
+  }
+
   menus.forEach(([name, area, dishes], index) => {
     const store = 'contoh-' + (index + 1)
     db.prepare('INSERT OR IGNORE INTO shops(id,name,city,area,example) VALUES(?,?,?,?,1)').run(
       store,
       name,
-      index < 8 ? 'Bandung' : index < 12 ? 'Jakarta' : 'Surabaya',
+      index < 8 ? 'Bandung' : index < 12 ? 'Jakarta' : index < 16 ? 'Surabaya' : 'Bandar Lampung',
       area,
+    )
+    db.prepare("UPDATE shops SET province=? WHERE id=? AND province=''").run(
+      index < 8
+        ? 'Jawa Barat'
+        : index < 12
+          ? 'Daerah Khusus Ibukota Jakarta'
+          : index < 16
+            ? 'Jawa Timur'
+            : 'Lampung',
+      store,
     )
     dishes.forEach(([title, category, price, file, count, keywords = ''], i) => {
       db.prepare(
