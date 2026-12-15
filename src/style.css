@@ -1509,6 +1509,109 @@ h2,
 .cardPrice .row {
   flex-wrap: wrap;
 }
+.profilePage {
+  max-width: 530px;
+  margin: clamp(20px, 5vw, 60px) auto;
+}
+.profilePage h1 {
+  font: 900 28px/1.2 var(--round);
+  letter-spacing: -0.8px;
+  margin-bottom: 18px;
+}
+.buyerButton[aria-current='page'] {
+  background: var(--soft);
+  color: var(--deep);
+}
+.locationSearch {
+  position: relative;
+}
+.locationSearch svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.locationSearch input {
+  padding-left: 42px;
+}
+.backProvince {
+  color: var(--deep);
+  font-size: 15px;
+  margin-bottom: 15px;
+  text-align: left;
+}
+.placeLabel {
+  margin: 18px 0 7px;
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--muted);
+}
+.places {
+  max-height: min(400px, 90dvh - 272px);
+  min-height: 88px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.sectionDivider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  font-weight: 650;
+  font-size: 12px;
+}
+.sectionDivider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.placeRow {
+  display: flex;
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  border-radius: 12px;
+  min-height: 46px;
+  font-size: 14px;
+  gap: 10px;
+  padding: 11px 12px;
+  animation: come 0.18s ease-out;
+}
+.placeRow:focus-visible {
+  outline-offset: -3px;
+}
+.placeRow span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.placeRow > small {
+  white-space: nowrap;
+}
+.placeRow svg {
+  color: var(--muted);
+}
+.placeRow:hover,
+.currentPlace {
+  background: var(--soft);
+}
+.currentPlace span,
+.currentPlace svg {
+  color: var(--deep);
+}
+.morePlaces {
+  display: flex;
+  margin: 10px auto 6px;
+  padding: 7px;
+}
+.locationEmpty {
+  text-align: center;
+  padding: 20px 0;
+}
 .places small,
 .mapLink small {
   display: block;

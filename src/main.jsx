@@ -6,6 +6,7 @@ import {
   ThreadButton,
   BuyerCode,
   LocationPicker,
+  cityLabel,
 } from './market'
 import { UserRound, Wrench, WashingMachine, Footprints, Sparkles, Monitor, Boxes } from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -43,7 +44,7 @@ import {
   ItemImg,
   Order,
 } from './common'
-import { categories, services, normalize, price, total } from './domain'
+import { categories, services, normalize, price, total, pages, pagePath } from './domain'
 import { Access, Merchant } from './merchant'
 import '@fontsource-variable/nunito'
 import '@fontsource-variable/plus-jakarta-sans'
@@ -52,23 +53,29 @@ import './style.css'
 const defaults = { sort: 'sold', area: '', budget: '' }
 const nav = [
   ['Jelajah', Compass],
-  ['Favorit', Heart],
-  ['Pesanan', ReceiptText],
+  ['Favorit', Heart, '/favorit'],
+  ['Pesanan', ReceiptText, '/pesanan'],
 ]
 const getShop = (data, id) => data.shops.find((s) => s.id === id)
 const storeItems = (data, store) => data.products.filter((p) => p.shop === store.id && p.available)
 
 const svcIcons = [Footprints, Wrench, Sparkles, WashingMachine, Monitor, Boxes]
+function currentRoute() {
+  const path = pagePath(location.pathname) || '/'
+  const route = pages[path]
+  return { ...route, path, kind: route.kind || history.state?.kind || 'Makanan' }
+}
+
 function App() {
-  const [kind, select] = useState('Makanan')
+  const [route, setRoute] = useState(currentRoute)
+  const { page, kind } = route
   const service = kind === 'Jasa'
+  const home = service ? '/jasa' : '/'
   function changeKind(k) {
-    select(k)
-    clear()
+    go(k === 'Jasa' ? '/jasa' : '/makanan')
   }
   const [data, setData] = useState(null)
-  const [city, setCity] = useState(localStorage.city || 'Bandung')
-  const [page, setPage] = useState('Jelajah')
+  const [city, setCity] = useState(localStorage.city || '')
   const [favorites, setFavorites] = useState(() => JSON.parse(localStorage.faves || '[]'))
   const [cat, setCat] = useState('')
   const [term, setTerm] = useState('')
@@ -113,20 +120,28 @@ function App() {
     setFilters(defaults)
     setAll(false)
   }
-  function go(next) {
+  function syncPage() {
+    setRoute(currentRoute())
     show(null)
-    if (next === 'Lapak Saya' && !data.owner) {
-      show({ type: 'access' })
-      return
-    }
-    setPage(next)
     clear()
-    window.scrollTo(0, 0)
+  }
+  useEffect(() => {
+    window.addEventListener('popstate', syncPage)
+    return () => window.removeEventListener('popstate', syncPage)
+  }, [])
+  useEffect(() => {
+    const title = route.tab ? route.tab + ' · Lapak Saya' : page === 'Jelajah' ? kind : page
+    document.title = title + ' | Jajanin'
+  }, [route])
+  function go(path, activeKind = kind) {
+    if (path !== route.path) history.pushState({ kind: activeKind }, '', path)
+    else if (history.state?.kind !== activeKind) history.replaceState({ kind: activeKind }, '', path)
+    syncPage()
+    if (!pages[path].tab || !route.tab) window.scrollTo(0, 0)
   }
   function goCity(c) {
-    localStorage.city = c
-    setCity(c)
-    go('Jelajah')
+    goCityOnly(c)
+    go(home)
   }
   if (failed)
     return (
@@ -143,7 +158,7 @@ function App() {
       </div>
     )
   const cities = [...new Set(data.shops.map((s) => s.city))]
-  const current = cities.includes(city) || !cities.length ? city : cities[0]
+  const current = city || (cities.includes('Bandung') ? 'Bandung' : cities[0] || 'Bandung')
   const local = data.shops.filter((s) => s.city === current && s.kind === kind)
   const products = data.products.filter((p) => p.available)
   const explore = page === 'Jelajah'
@@ -190,19 +205,28 @@ function App() {
     <>
       <header>
         <div className="container topbar">
-          <button className="brand" onClick={() => go('Jelajah')}>
+          <button className="brand" onClick={() => go(home)}>
             <span className="brandIcon" aria-hidden="true" />
             Jajanin
           </button>
           <span className="divider" />
-          <button className="location" onClick={() => show({ type: 'city' })}>
+          <button
+            className="location"
+            aria-label={'Pilih lokasi, ' + current}
+            onClick={() => show({ type: 'city' })}
+          >
             <MapPin size={19} />
-            <span>{current}</span>
+            <span title={current}>{cityLabel(current)}</span>
             <ChevronDown size={15} />
           </button>
           <nav>
-            {nav.map(([name, Icon]) => (
-              <button key={name} className={page === name ? 'on' : ''} onClick={() => go(name)}>
+            {nav.map(([name, Icon, path]) => (
+              <button
+                key={name}
+                aria-current={page === name ? 'page' : undefined}
+                className={page === name ? 'on' : ''}
+                onClick={() => go(path || home)}
+              >
                 <Icon />
                 {name}
                 {name === 'Pesanan' && data.orders.some((o) => o.unread > 0) && (
@@ -216,7 +240,8 @@ function App() {
               title={data.buyer?.name || 'Masuk pembeli'}
               aria-label="Akun pembeli"
               className={'buyerButton ' + (data.buyer ? 'signed' : '')}
-              onClick={() => show({ type: 'account' })}
+              aria-current={page === 'Akun pembeli' ? 'page' : undefined}
+              onClick={() => go('/akun')}
             >
               {data.buyer ? data.buyer.name[0].toUpperCase() : <UserRound size={21} />}
             </button>
@@ -233,9 +258,9 @@ function App() {
               {!!cartCount && <b>{cartCount}</b>}
             </button>
             <button
-              className={'merchantButton ' + (dashboard ? 'selected' : '')}
+              className={'merchantButton ' + (route.tab ? 'selected' : '')}
               aria-label="Lapak Saya"
-              onClick={() => go('Lapak Saya')}
+              onClick={() => go('/lapak')}
             >
               <Store size={19} />
               <span>Lapak Saya</span>
@@ -435,15 +460,26 @@ function App() {
             ) : (
               <Empty
                 Icon={favPage ? Heart : Search}
-                title={favPage ? 'Belum ada favorit' : 'Belum ada yang cocok'}
+                title={
+                  favPage
+                    ? 'Belum ada favorit'
+                    : filtered
+                      ? 'Belum ada yang cocok'
+                      : 'Belum ada lapak ' + kind.toLowerCase() + ' di ' + current
+                }
                 text={
                   favPage
                     ? 'Ketuk hati di foto untuk menyimpannya di sini.'
-                    : 'Coba kata kunci lain atau lihat semua kategori.'
+                    : filtered
+                      ? 'Coba kata kunci lain atau lihat semua kategori.'
+                      : 'Pilih wilayah lain atau coba kategori berbeda.'
                 }
               >
-                <button className="secondary" onClick={() => go('Jelajah')}>
-                  Jelajah lapak
+                <button
+                  className="secondary"
+                  onClick={() => (favPage ? go(home) : filtered ? clear() : show({ type: 'city' }))}
+                >
+                  {favPage ? 'Jelajah lapak' : filtered ? 'Reset pencarian' : 'Ganti lokasi'}
                 </button>
               </Empty>
             )}
@@ -535,16 +571,19 @@ function App() {
               </div>
             ) : (
               <Empty title="Belum ada pesanan" text="Riwayat pesanan ada di akun pembeli.">
-                <button className="primary" onClick={() => go('Jelajah')}>
+                <button className="primary" onClick={() => go(home)}>
                   Jelajah lapak
                 </button>
               </Empty>
             )}
           </>
         )}
+        {page === 'Akun pembeli' && <Account buyer={data.buyer} done={refresh} go={go} />}
+        {route.tab && !data.owner && <Access data={data} done={enterShop} />}
         {dashboard && (
           <Merchant
-            {...{ data, go, refresh, notify }}
+            {...{ data, go, refresh, notify, home }}
+            section={route.tab}
             key={data.owner.id}
             switchShop={() => show({ type: 'access' })}
           />
@@ -557,17 +596,6 @@ function App() {
         </a>
       </footer>
       {modal?.type === 'cancel' && <CancelOrder order={modal.order} close={close} refresh={refresh} />}
-      {modal?.type === 'account' && (
-        <Account
-          buyer={data.buyer}
-          close={close}
-          done={async () => {
-            await refresh()
-            close()
-            if (dashboard) go('Jelajah')
-          }}
-        />
-      )}
       {modal?.type === 'thread' && (
         <Conversation
           side="buyer"
@@ -594,7 +622,7 @@ function App() {
       {modal?.type === 'cart' && (
         <Modal close={close} title="Keranjang">
           <Empty title="Keranjang masih kosong" text="Pilih menu yang ingin dipesan dari satu lapak.">
-            <button className="secondary" onClick={() => go('Jelajah')}>
+            <button className="secondary" onClick={() => go(home)}>
               Jelajah lapak
             </button>
           </Empty>
@@ -605,27 +633,13 @@ function App() {
           {...{ data, cart, setCart, modal, close, refresh }}
           done={async () => {
             setCart(null)
-            go('Pesanan')
+            go('/pesanan')
             notify('Pesanan masuk ke lapak')
             await refresh()
           }}
         />
       )}
-      {modal?.type === 'access' && (
-        <Access
-          {...{ data, close }}
-          initialId={modal.id}
-          done={async () => {
-            const v = await refresh()
-            setPage('Lapak Saya')
-            clear()
-            close()
-            goCityOnly(v.owner.city)
-            select(v.owner.kind)
-            window.scrollTo(0, 0)
-          }}
-        />
-      )}
+      {modal?.type === 'access' && <Access {...{ data, close }} initialId={modal.id} done={enterShop} />}
       {message && (
         <div role="status" className="toast">
           <Check />
@@ -634,6 +648,11 @@ function App() {
       )}
     </>
   )
+  async function enterShop() {
+    const v = await refresh()
+    goCityOnly(v.owner.city)
+    go(route.tab && !modal ? route.path : '/lapak', v.owner.kind)
+  }
   function goCityOnly(c) {
     setCity(c)
     localStorage.city = c

@@ -30,8 +30,8 @@ export function Access({ data, initialId, close, done }) {
       await done()
     })
   }
-  return (
-    <Modal title="Lapak saya" close={close}>
+  const form = (
+    <>
       <div className="tabs">
         {[
           ['login', 'Masuk'],
@@ -92,16 +92,28 @@ export function Access({ data, initialId, close, done }) {
           <ArrowRight size={18} />
         </button>
       </form>
-    </Modal>
+    </>
+  )
+  if (close)
+    return (
+      <Modal title="Lapak saya" close={close}>
+        {form}
+      </Modal>
+    )
+  return (
+    <section className="profilePage panel">
+      <h1>Lapak Saya</h1>
+      {form}
+    </section>
   )
 }
 
-export function Merchant({ data, go, refresh, notify, switchShop }) {
+export function Merchant({ data, go, refresh, notify, switchShop, home, section }) {
   const shop = data.owner
   const service = shop.kind === 'Jasa'
   const catalog = service ? 'Layanan' : 'Menu'
   const [dash, setDash] = useState(null)
-  const [tab, setTab] = useState('Pesanan')
+  const tab = section === 'Katalog' ? catalog : section
   const [modal, show] = useState(null)
   const [filter, setFilter] = useState('Semua')
   const { run, error, busy } = useAction()
@@ -115,6 +127,9 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
     }, 12000)
     return () => clearInterval(timer)
   }, [])
+  useEffect(() => {
+    show(null)
+  }, [section])
   const close = () => show(null)
   const after = async (text) => {
     await Promise.all([load(), refresh()])
@@ -131,7 +146,7 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
     run(async () => {
       await api('access', { mode: 'logout' })
       await refresh()
-      go('Jelajah')
+      go(home)
     })
   if (!dash) return error || <p className="top">Memuat lapak…</p>
   const chats = dash.orders.filter((o) => o.online).sort((a, b) => b.unread - a.unread)
@@ -139,7 +154,7 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
   const open = dash.orders.filter((o) => ['Baru', 'Diproses'].includes(o.status))
   const completed = dash.orders.filter((o) => o.finished >= Date.now() - 7 * 86400000)
   const shown = dash.orders.filter((o) => filter === 'Semua' || o.status === filter)
-  const record = () => (active.length ? show({ type: 'record' }) : setTab(catalog))
+  const record = () => (active.length ? show({ type: 'record' }) : go('/lapak/katalog'))
   return (
     <div className="dashboard">
       <div className="spread wrap heading">
@@ -187,12 +202,17 @@ export function Merchant({ data, go, refresh, notify, switchShop }) {
       </div>
       <div className="tabs top">
         {[
-          ['Pesanan', ClipboardList],
-          ['Chat masuk', Inbox],
-          [catalog, BookOpen],
-          ['Kalkulator HPP', Calculator],
-        ].map(([name, Icon]) => (
-          <button key={name} className={name === tab ? 'on' : ''} onClick={() => setTab(name)}>
+          ['Pesanan', ClipboardList, '/lapak'],
+          ['Chat masuk', Inbox, '/lapak/chat'],
+          [catalog, BookOpen, '/lapak/katalog'],
+          ['Kalkulator HPP', Calculator, '/lapak/hpp'],
+        ].map(([name, Icon, path]) => (
+          <button
+            key={name}
+            className={name === tab ? 'on' : ''}
+            aria-current={name === tab ? 'page' : undefined}
+            onClick={() => go(path)}
+          >
             <Icon />
             {name}
             {name === 'Chat masuk' && !!unread && ' (' + unread + ')'}

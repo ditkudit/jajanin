@@ -1,3 +1,22 @@
+// Shared by the browser and the server so a bookmarked page also works after reload.
+export const pages = {
+  '/': { page: 'Jelajah', kind: 'Makanan' },
+  '/makanan': { page: 'Jelajah', kind: 'Makanan' },
+  '/jasa': { page: 'Jelajah', kind: 'Jasa' },
+  '/favorit': { page: 'Favorit' },
+  '/pesanan': { page: 'Pesanan' },
+  '/akun': { page: 'Akun pembeli' },
+  '/lapak': { page: 'Lapak Saya', tab: 'Pesanan' },
+  '/lapak/chat': { page: 'Lapak Saya', tab: 'Chat masuk' },
+  '/lapak/katalog': { page: 'Lapak Saya', tab: 'Katalog' },
+  '/lapak/hpp': { page: 'Lapak Saya', tab: 'Kalkulator HPP' },
+}
+
+export function pagePath(pathname) {
+  const path = pathname.replace(/\/$/, '') || '/'
+  return Object.hasOwn(pages, path) ? path : null
+}
+
 export const services = ['Cuci sepatu', 'Bengkel', 'Kebersihan', 'Laundry', 'Elektronik', 'Lainnya']
 export const categories = ['Nasi', 'Mi & Bakso', 'Ayam', 'Camilan', 'Minuman', 'Manis', 'Lainnya']
 export const price = (n) => 'Rp' + Math.round(n).toLocaleString('id-ID')

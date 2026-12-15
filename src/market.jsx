@@ -8,6 +8,10 @@ import {
   ChevronRight,
   Check,
   MapPinned,
+  ArrowLeft,
+  Search,
+  Heart,
+  ReceiptText,
 } from 'lucide-react'
 import regions from '../server/regions.json'
 import { Modal, api, useAction, Chat } from './common'
@@ -253,34 +257,139 @@ export function Contact({ shop }) {
   )
 }
 
-export function LocationPicker({ shops, current, choose, close }) {
-  const [term, set] = useState('')
-  const names = [...new Map(shops.map((s) => [s.city, s.province])).entries()].sort(([a], [b]) =>
-    a.localeCompare(b),
+export const cityLabel = (name) => name.replace(/^Kabupaten (Administrasi )?/, '')
+const provinceByCity = new Map(
+  Object.entries(regions).flatMap(([province, cities]) => cities.map((city) => [city, province])),
+)
+
+function locationGroups(shops, current) {
+  const groups = new Map(
+    Object.entries(regions).map(([province, cities]) => [province, new Set(cities)]),
   )
-  const shown = names.filter(([c, p]) => (c + ' ' + p).toLowerCase().includes(term.trim().toLowerCase()))
+  const counts = new Map()
+  for (const shop of shops) {
+    const province = provinceByCity.get(shop.city) || shop.province || 'Wilayah lainnya'
+    if (!groups.has(province)) groups.set(province, new Set())
+    groups.get(province).add(shop.city)
+    counts.set(shop.city, (counts.get(shop.city) || 0) + 1)
+  }
+  const sort = (a, b) =>
+    Number(b.active) - Number(a.active) ||
+    Number(!!b.count) - Number(!!a.count) ||
+    a.label.localeCompare(b.label, 'id')
+  return Array.from(groups, ([name, names]) => {
+    const cities = Array.from(names, (city) => ({
+      name: city,
+      label: cityLabel(city),
+      active: city === current,
+      count: counts.get(city) || 0,
+    })).sort(
+      (a, b) =>
+        Number(!!b.count) - Number(!!a.count) ||
+        Number(b.active) - Number(a.active) ||
+        Number(a.name.startsWith('Kabupaten ')) - Number(b.name.startsWith('Kabupaten ')) ||
+        a.label.localeCompare(b.label, 'id'),
+    )
+    return {
+      name,
+      label: name === 'Daerah Khusus Ibukota Jakarta' ? 'DKI Jakarta' : name,
+      cities,
+      active: names.has(current),
+      count: cities.reduce((n, c) => n + c.count, 0),
+    }
+  }).sort(sort)
+}
+
+export function LocationPicker({ shops, current, choose, close }) {
+  const [province, setProvince] = useState('')
+  const [query, setQuery] = useState('')
+  const [cityQuery, setCityQuery] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const groups = React.useMemo(() => locationGroups(shops, current), [shops, current])
+  const group = groups.find((g) => g.name === province)
+  const term = group ? cityQuery : query
+  const needle = term.trim().toLowerCase()
+  const matches = (row) => [row.name, row.label].some((name) => name.toLowerCase().includes(needle))
+  const options = group
+    ? group.cities.filter(matches)
+    : groups.filter((g) => matches(g) || g.cities.some(matches))
+  const rows = group || expanded || needle ? options : options.filter((g) => g.count || g.active)
+  const list = useRef(null)
+  useEffect(() => {
+    list.current.scrollTop = 0
+  }, [province, term])
+  function open(row) {
+    if (group) return choose(row.name)
+    setCityQuery(matches(row) ? '' : query)
+    setProvince(row.name)
+  }
   return (
     <Modal close={close} title="Pilih lokasi">
-      <input
-        placeholder="Cari kota, kabupaten, atau provinsi"
-        aria-label="Cari lokasi"
-        type="search"
-        value={term}
-        onChange={(e) => set(e.target.value)}
-      />
-      <div className="places">
-        {shown.map(([c, p]) => (
-          <button key={c} className="choice" onClick={() => choose(c)}>
-            <MapPin />
-            <span>
-              {c}
-              <small>{p}</small>
-            </span>
-            {current === c ? <Check /> : <ChevronRight />}
+      <div className="regionPicker">
+        {group && (
+          <button
+            className="backProvince"
+            aria-label="Kembali ke provinsi"
+            onClick={() => setProvince('')}
+          >
+            <ArrowLeft size={18} />
+            {group.label}
           </button>
-        ))}
+        )}
+        <div className="locationSearch">
+          <Search size={18} />
+          <input
+            type="search"
+            aria-label="Cari lokasi"
+            placeholder={group ? 'Cari kota atau kabupaten' : 'Cari provinsi, kota, atau kabupaten'}
+            value={term}
+            onChange={(e) => (group ? setCityQuery : setQuery)(e.target.value)}
+          />
+        </div>
+        <p className="placeLabel">{group ? 'Kota & kabupaten' : 'Provinsi'}</p>
+        <div className="places" ref={list}>
+          {rows.map((row, index) => {
+            const preview =
+              !group && needle && !matches(row)
+                ? row.cities
+                    .filter(matches)
+                    .map((c) => c.label)
+                    .slice(0, 2)
+                    .join(', ')
+                : ''
+            const hint = !group && (preview || (row.active ? cityLabel(current) : ''))
+            const areaType = row.name.startsWith('Kabupaten ') ? 'Kabupaten' : 'Kota'
+            return (
+              <React.Fragment key={row.name}>
+                {group && !row.count && (!index || rows[index - 1].count > 0) && (
+                  <p className="sectionDivider">Belum ada lapak</p>
+                )}
+                <button
+                  className={'placeRow' + (row.active ? ' currentPlace' : '')}
+                  onClick={() => open(row)}
+                  aria-current={row.active ? 'location' : undefined}
+                >
+                  {row.active && <MapPin size={17} />}
+                  <span>
+                    {row.label}
+                    {hint && <small>{hint}</small>}
+                  </span>
+                  <small>
+                    {row.count ? row.count + ' lapak' : group ? areaType : 'Belum ada lapak'}
+                  </small>
+                  {!group ? <ChevronRight size={17} /> : row.active && <Check size={17} />}
+                </button>
+              </React.Fragment>
+            )
+          })}
+          {!rows.length && <p className="locationEmpty">Wilayah tidak ditemukan.</p>}
+          {rows.length < options.length && (
+            <button className="link morePlaces" onClick={() => setExpanded(true)}>
+              Lihat semua provinsi
+            </button>
+          )}
+        </div>
       </div>
-      {!shown.length && <p className="top">Belum ada lapak di wilayah ini.</p>}
     </Modal>
   )
 }
@@ -340,14 +449,27 @@ export function BuyerForm({ done }) {
     </form>
   )
 }
-export function Account({ buyer, close, done }) {
+export function Account({ buyer, go, done }) {
   const { run, error, busy } = useAction()
   return (
-    <Modal title="Akun pembeli" close={close}>
+    <section className="profilePage panel">
+      <h1>Akun pembeli</h1>
       {buyer ? (
         <div className="stack">
           <h3>{buyer.name}</h3>
           <p>+{buyer.phone}</p>
+          <div>
+            <button className="choice" onClick={() => go('/pesanan')}>
+              <ReceiptText />
+              Pesanan saya
+              <ChevronRight />
+            </button>
+            <button className="choice" onClick={() => go('/favorit')}>
+              <Heart />
+              Favorit saya
+              <ChevronRight />
+            </button>
+          </div>
           {error}
           <button
             disabled={busy}
@@ -365,7 +487,7 @@ export function Account({ buyer, close, done }) {
       ) : (
         <BuyerForm done={done} />
       )}
-    </Modal>
+    </section>
   )
 }
 

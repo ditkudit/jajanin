@@ -5,7 +5,7 @@ import { extname } from 'node:path'
 import { randomBytes, randomUUID, randomInt } from 'node:crypto'
 import { seed } from './seed.js'
 import { signed, ingest } from './webhook.js'
-import { categories, services } from '../src/domain.js'
+import { categories, services, pagePath } from '../src/domain.js'
 
 const day = 86400000
 const types = {
@@ -67,7 +67,7 @@ export function openApp(file, env = process.env) {
     try {
       const { pathname, searchParams } = new URL(req.url, 'http://localhost')
       if (!pathname.startsWith('/api/')) {
-        const path = pathname === '/' ? '/index.html' : pathname
+        const path = pagePath(pathname) ? '/index.html' : pathname
         check(
           /^\/[a-zA-Z0-9_./-]+$/.test(path) && !path.includes('..') && types[extname(path)],
           'Tidak ditemukan',
