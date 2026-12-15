@@ -1,0 +1,30 @@
+{
+  "dependencies": {
+    "@fontsource-variable/nunito": "^5.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "lucide-react": "^1.92.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "name": "jajanin",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "vite build",
+    "start": "node server/index.js",
+    "dev": "npm run build && npm start",
+    "test": "node --test tests/*.test.js",
+    "test:ui": "node tests/flow.mjs",
+    "check": "npm test && npm run build && npm run test:ui",
+    "ship": "node scripts/ship.mjs"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "vite": "^8.4.3",
+    "sharp": "^0.35.6",
+    "playwright-core": "^1.66.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
