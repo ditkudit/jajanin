@@ -50,6 +50,26 @@ async function checkBrand(tagline) {
   assert.ok(box.width >= 90 && Math.abs(box.height / box.width - 172 / 612) < 0.01)
   assert.equal(await mark.locator('.wordmarkTagline').isVisible(), tagline)
 }
+async function checkFooter() {
+  const footer = p.getByRole('contentinfo')
+  await footer.scrollIntoViewIfNeeded()
+  const top = footer.getByRole('button', { name: 'Kembali ke atas' })
+  const button = await top.boundingBox()
+  const nav = await p.locator('header nav').boundingBox()
+  const { width, height } = p.viewportSize()
+  assert.ok(button.y + button.height <= (width <= 820 ? nav.y : height) + 1)
+  assert.equal(
+    await footer.getByRole('link', { name: 'Buka Jajanin Mitra' }).getAttribute('href'),
+    '/mitra',
+  )
+  for (const name of ['Cara pesan', 'Tentang peringkat', 'Cara buka lapak']) {
+    await footer.getByRole('button', { name }).click()
+    await p.getByRole('dialog', { name }).waitFor()
+    await click('Tutup')
+  }
+  await top.click()
+  await p.waitForFunction(() => window.scrollY === 0 && document.activeElement.matches('header .brand'))
+}
 async function checkProductMotion() {
   const cards = p.locator('.card')
   const delay = await cards.evaluateAll((nodes) =>
@@ -92,6 +112,7 @@ try {
     await p.locator('.card').first().waitFor()
     await shot('p' + width)
     await checkBrand(width > 820)
+    if (width === 320 || width === 1280) await checkFooter()
     if (width === 390) await checkProductMotion()
     assert.ok(
       await p.evaluate(

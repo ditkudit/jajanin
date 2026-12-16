@@ -678,8 +678,102 @@ i {
   width: 17px;
   color: #988976;
 }
+.buyerShell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
 main.container {
   padding-bottom: 40px;
+}
+.buyerFooter {
+  margin-top: auto;
+  background: linear-gradient(115deg, transparent, #ffffff52), var(--soft);
+  border-top: 1px solid var(--accent-line, #f5dfcd);
+  transition:
+    background-color var(--theme-duration),
+    border-color var(--theme-duration);
+}
+.footerMain {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr 1fr 1.3fr;
+  align-items: center;
+  gap: 18px;
+  padding-top: 10px;
+}
+.footerBrand {
+  color: var(--accent);
+  transition: color var(--theme-duration);
+}
+.footerBrand .wordmark {
+  width: 143px;
+}
+.footerBrand p {
+  max-width: 235px;
+  text-wrap: balance;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #635d55;
+}
+.footerLinks {
+  display: grid;
+  justify-items: start;
+  padding: 22px 0;
+}
+.footerLinks h2 {
+  margin-bottom: 5px;
+  font: 900 17px/1.3 var(--round);
+  letter-spacing: -0.02em;
+}
+.footerLinks :is(button, a),
+.footerBase button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-align: left;
+  min-height: 34px;
+  color: #554e47;
+  font-size: 13px;
+  font-weight: 600;
+}
+.footerLinks a svg,
+.footerBase svg {
+  color: var(--deep);
+}
+.buyerFooter :is(button, a):hover {
+  color: var(--accent-text, #a43a12);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.footerArt {
+  width: 100%;
+  height: auto;
+  max-width: 300px;
+  place-self: end;
+}
+.footerBase {
+  border-top: 1px solid var(--accent-line, #efdaca);
+  padding: 10px 0;
+  font-size: 12px;
+  color: #635d55;
+  transition: border-color var(--theme-duration);
+}
+.footerBase button {
+  font-size: 12px;
+  font-weight: 700;
+}
+.guideSteps {
+  margin: 0;
+  padding-left: 22px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.guideSteps li {
+  padding-left: 5px;
+}
+.guideSteps li::marker {
+  color: var(--accent-text, #a43a12);
+  font-weight: 800;
 }
 .credits {
   text-decoration: underline;
@@ -1137,7 +1231,42 @@ h2,
     display: none;
   }
   main.container {
-    padding-bottom: calc(89px + env(safe-area-inset-bottom));
+    padding-bottom: 28px;
+  }
+  .buyerFooter {
+    padding-bottom: calc(65px + env(safe-area-inset-bottom));
+  }
+  .footerMain {
+    grid-template-columns: 1fr 1fr;
+    gap: 0 16px;
+    padding-top: 20px;
+  }
+  .footerArt {
+    grid-area: 1 / 2;
+    max-width: 220px;
+    align-self: center;
+  }
+  .footerBrand .wordmark {
+    width: min(30vw, 130px);
+  }
+  .footerBrand p {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+  .footerLinks {
+    align-self: start;
+    padding: 21px 0 10px;
+  }
+  .footerLinks h2 {
+    margin-bottom: 0;
+    font-size: 16px;
+  }
+  .footerLinks :is(button, a),
+  .footerBase button {
+    min-height: 40px;
+  }
+  .footerBase {
+    padding: 6px 0;
   }
   .toast {
     bottom: 78px;

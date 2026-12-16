@@ -50,6 +50,7 @@ import {
 } from './common'
 import { categories, services, normalize, price, total, pages, pagePath } from './domain'
 import { ProductGrid } from './product-grid'
+import { BuyerFooter, Guide } from './footer'
 import { Receipt, ReceiptButton } from './reports'
 import '@fontsource-variable/nunito'
 import '@fontsource-variable/plus-jakarta-sans'
@@ -207,7 +208,7 @@ function App() {
   const visible = all || filtered || favPage ? matches : matches.slice(0, 4)
   const blocked = data.owner && ['Akun pembeli', 'Pesanan'].includes(page)
   return (
-    <>
+    <div className="buyerShell">
       <header>
         <div className="container topbar">
           <button className="brand" aria-label="Jajanin" onClick={() => go(home)}>
@@ -591,6 +592,10 @@ function App() {
         )}
         {page === 'Akun pembeli' && !blocked && <Account buyer={data.buyer} done={refresh} go={go} />}
       </main>
+      <BuyerFooter onGuide={(topic) => show({ type: 'guide', topic })} />
+      {modal?.type === 'guide' && (
+        <Guide topic={modal.topic} demo={local.some((shop) => shop.example)} close={close} />
+      )}
       {modal?.type === 'cancel' && <CancelOrder order={modal.order} close={close} refresh={refresh} />}
       {modal?.type === 'thread' && (
         <Conversation
@@ -642,7 +647,7 @@ function App() {
           {message}
         </div>
       )}
-    </>
+    </div>
   )
   function goCityOnly(c) {
     setCity(c)
