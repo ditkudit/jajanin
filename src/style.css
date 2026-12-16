@@ -265,6 +265,10 @@ nav .on:after,
   color: white;
 }
 .merchantButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   color: var(--deep);
   background: var(--accent-tint, #fff6ef);
   border: 1.5px solid var(--accent-border, #ffb391);
@@ -273,8 +277,7 @@ nav .on:after,
   font-size: 14px;
   font-weight: 800;
 }
-.merchantButton:hover,
-.merchantButton.selected {
+.merchantButton:hover {
   background: var(--accent);
   color: white;
   border-color: var(--accent);

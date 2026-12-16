@@ -654,3 +654,32 @@ export function Verify({ order, close, after }) {
     </Modal>
   )
 }
+
+export function SwitchRole({ owner, done }) {
+  const { run, error, busy } = useAction()
+  return (
+    <div className="stack">
+      <h2>{owner ? 'Masuk sebagai pembeli' : 'Masuk ke lapak'}</h2>
+      <p>
+        {owner
+          ? 'Kamu sedang masuk sebagai pelapak di ' + owner.name + '.'
+          : 'Kamu sedang masuk sebagai pembeli.'}{' '}
+        Keluar dulu untuk berganti peran di browser ini.
+      </p>
+      {!!owner?.example && <p className="notice">Sesi demo berakhir saat kamu keluar.</p>}
+      {error}
+      <button
+        className="primary"
+        disabled={busy}
+        onClick={() =>
+          run(async () => {
+            await api(owner ? 'access' : 'buyer', { mode: 'logout' })
+            await done()
+          })
+        }
+      >
+        {owner ? 'Keluar dari lapak' : 'Keluar dari akun pembeli'}
+      </button>
+    </div>
+  )
+}

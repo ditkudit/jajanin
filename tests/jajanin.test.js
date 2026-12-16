@@ -176,6 +176,7 @@ test('Satu peran per sesi termasuk demo, tanpa akses silang riwayat dan struk', 
   const account = { mode: 'register', phone: '081200003456', name: 'Citra', password: 'contoh12345' }
   const demo = { mode: 'demo', id: 'contoh-1' }
   await call('buyer', account)
+  assert.deepEqual(await call('mitra'), { buyer: true, owner: null, shops: [] })
   await call('access', demo, 403)
   await call('access', credentials, 403)
   await call('dashboard', undefined, 401)
@@ -186,6 +187,10 @@ test('Satu peran per sesi termasuk demo, tanpa akses silang riwayat dan struk', 
   assert.equal((await call(receipt)).shop.example, 1)
   await call('buyer', { mode: 'logout' })
   await call('access', demo)
+  const portal = await call('mitra')
+  assert.equal(portal.owner.id, demo.id)
+  assert.ok(portal.products.length > 0 && portal.products.every((p) => p.shop === demo.id))
+  assert.equal(portal.orders, undefined)
   const login = { ...account, mode: 'login' }
   await call('buyer', login, 403)
   await call('buyer', account, 403)

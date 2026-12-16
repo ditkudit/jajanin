@@ -9,7 +9,8 @@ import {
   BookOpen,
   Calculator,
   LogOut,
-  Inbox,
+  ArrowUpRight,
+  Store,
   Trash2,
   ChevronRight,
   PenLine,
@@ -100,13 +101,22 @@ export function Access({ data, done }) {
   )
   return (
     <section className="profilePage panel">
-      <h1>Lapak Saya</h1>
+      <h1>Kelola lapak</h1>
       {form}
     </section>
   )
 }
 
-export function Merchant({ data, go, refresh, notify, home, section }) {
+export function MitraBrand() {
+  return (
+    <a className="brand partnerBrand" href="/mitra">
+      <span className="brandIcon" aria-hidden="true" />
+      Jajanin <small>Mitra</small>
+    </a>
+  )
+}
+
+export function Merchant({ data, go, refresh, notify, section }) {
   const shop = data.owner
   const service = shop.kind === 'Jasa'
   const catalog = service ? 'Layanan' : 'Menu'
@@ -127,9 +137,6 @@ export function Merchant({ data, go, refresh, notify, home, section }) {
   }, [])
   useEffect(() => {
     show(null)
-    document
-      .querySelector('.dashboard .tabs .on')
-      ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [section])
   const close = () => show(null)
   const after = async (text) => {
@@ -147,7 +154,7 @@ export function Merchant({ data, go, refresh, notify, home, section }) {
     run(async () => {
       await api('access', { mode: 'logout' })
       await refresh()
-      go(home)
+      go('/mitra')
     })
   if (!dash) return error || <p className="top">Memuat lapak…</p>
   const chats = dash.orders.filter((o) => o.online).sort((a, b) => b.unread - a.unread)
@@ -155,301 +162,347 @@ export function Merchant({ data, go, refresh, notify, home, section }) {
   const open = dash.orders.filter((o) => ['Baru', 'Diproses'].includes(o.status))
   const completed = dash.orders.filter((o) => o.finished >= Date.now() - 7 * 86400000)
   const shown = dash.orders.filter((o) => filter === 'Semua' || o.status === filter)
-  const record = () => (active.length ? show({ type: 'record' }) : go('/lapak/katalog'))
+  const record = () => (active.length ? show({ type: 'record' }) : go('/mitra/katalog'))
   return (
-    <div className="dashboard">
-      <div className="spread wrap heading">
-        <div>
-          <h2>{shop.name}</h2>
-          <p>
-            {shop.area} · {shop.city} {shop.example ? '· Lapak contoh' : ''}
-          </p>
-        </div>
-        <div className="row wrap">
-          {!shop.example && (
-            <button className="secondary" onClick={() => show({ type: 'profile' })}>
-              <PenLine />
-              Profil lapak
-            </button>
-          )}
-          <button className="secondary" onClick={logout}>
-            <LogOut />
-            Keluar
-          </button>
-          <button className="primary" onClick={record}>
-            <Plus />
-            Catat pesanan
-          </button>
-        </div>
-      </div>
-      {tab !== 'Laporan' && (
-        <div className="stats">
-          <div>
-            <p>Pesanan aktif</p>
-            <h2>{open.length}</h2>
-          </div>
-          <div>
-            <p>Omzet 7 hari</p>
-            <h2>{price(completed.reduce((n, o) => n + total(o.items), 0))}</h2>
-          </div>
-          <div>
-            <p>{catalog} terlaris</p>
-            <h3>{products[0]?.sold ? products[0].name : 'Belum ada'}</h3>
-          </div>
-        </div>
-      )}
-      <div className="tabs top">
-        {[
-          ['Pesanan', ClipboardList, '/lapak'],
-          ['Laporan', ChartColumn, '/lapak/laporan'],
-          ['Chat masuk', Inbox, '/lapak/chat'],
-          [catalog, BookOpen, '/lapak/katalog'],
-          ['Kalkulator HPP', Calculator, '/lapak/hpp'],
-        ].map(([name, Icon, path]) => (
-          <button
-            key={name}
-            className={name === tab ? 'on' : ''}
-            aria-current={name === tab ? 'page' : undefined}
-            onClick={() => go(path)}
-          >
-            <Icon />
-            {name}
-            {name === 'Chat masuk' && !!unread && ' (' + unread + ')'}
-          </button>
-        ))}
-      </div>
-      {error}
-      {tab === 'Laporan' && (
-        <Reports shop={shop} orders={dash.orders} open={(id) => show({ type: 'receipt', id })} />
-      )}
-      {modal?.type === 'receipt' && <Receipt id={modal.id} close={close} />}
-      {tab === 'Pesanan' && (
-        <>
-          <div className="spread wrap heading">
-            <h3>Catatan pesanan</h3>
-            <select
-              aria-label="Status pesanan"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
+    <div className="partnerFrame">
+      <aside className="partnerSide">
+        <MitraBrand />
+        <div className="partnerNav" role="navigation" aria-label="Menu mitra">
+          {[
+            ['Pesanan', ClipboardList, '/mitra'],
+            ['Laporan', ChartColumn, '/mitra/laporan'],
+            ['Chat masuk', MessageCircle, '/mitra/chat', 'Chat'],
+            [catalog, BookOpen, '/mitra/katalog'],
+            ['Kalkulator HPP', Calculator, '/mitra/hpp', 'HPP'],
+          ].map(([name, Icon, path, short]) => (
+            <a
+              href={path}
+              key={name}
+              aria-label={name}
+              aria-current={name === tab ? 'page' : undefined}
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                  e.preventDefault()
+                  go(path)
+                }
+              }}
             >
-              {['Semua', 'Baru', 'Diproses', 'Selesai', 'Batal'].map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-          {shown.length ? (
-            <div className="orderGrid">
-              {shown.map((o) => (
-                <Order key={o.id} order={o}>
-                  <div className="row wrap">
-                    {o.status === 'Selesai' && (
-                      <ReceiptButton open={() => show({ type: 'receipt', id: o.id })} />
-                    )}
-                    {!!o.online && (
-                      <ThreadButton order={o} open={() => show({ type: 'thread', order: o })} />
-                    )}
-                    {o.phone && !shop.example && (
-                      <Chat
-                        phone={o.phone}
-                        text={
-                          'Halo ' + o.name + ', terkait pesanan #' + o.id.slice(0, 6).toUpperCase() + '.'
-                        }
-                      />
-                    )}
-
-                    {['Baru', 'Diproses'].includes(o.status) && (
-                      <>
-                        <button
-                          disabled={busy}
-                          className="link"
-                          onClick={() => show({ type: 'cancel', order: o })}
-                        >
-                          Batalkan
-                        </button>
-                        <button
-                          disabled={busy}
-                          className="primary small"
-                          onClick={() =>
-                            o.pending
-                              ? show({ type: 'verify', order: o })
-                              : update(
-                                  'status',
-                                  { id: o.id, status: o.status === 'Baru' ? 'Diproses' : 'Selesai' },
-                                  'Status diperbarui',
-                                )
-                          }
-                        >
-                          {o.pending ? 'Cek kode' : o.status === 'Baru' ? 'Proses' : 'Selesaikan'}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </Order>
-              ))}
-            </div>
-          ) : (
-            <Empty
-              Icon={ReceiptText}
-              title={filter === 'Semua' ? 'Belum ada pesanan' : 'Belum ada pesanan dengan status ini'}
-              text={
-                active.length
-                  ? 'Tempel chat WhatsApp atau Instagram untuk mengisi pesanan otomatis.'
-                  : 'Tambahkan katalog yang bisa dipesan pelanggan.'
-              }
-            >
-              <button className="primary" onClick={record}>
-                {active.length ? 'Catat pesanan' : 'Kelola ' + catalog.toLowerCase()}
-              </button>
-            </Empty>
-          )}
-        </>
-      )}
-      {tab === 'Chat masuk' && (
-        <>
-          <div className="spread heading wrap">
-            <h3>Chat pembeli</h3>
-            <button className="secondary" onClick={record}>
-              <Plus />
-              Tempel chat
-            </button>
-          </div>
-          {chats.length ? (
-            chats.map((o) => (
-              <button
-                key={o.id}
-                className="choice chatRow"
-                onClick={() => show({ type: 'thread', order: o })}
-              >
-                <MessageCircle />
-                <span className="grow">
-                  {o.name}
-                  <small>
-                    #{o.id.slice(0, 6).toUpperCase()} · {o.items[0].name} · {o.status}
-                  </small>
-                </span>
-                {o.unread > 0 && <b>{o.unread} baru</b>}
-                <ChevronRight />
-              </button>
-            ))
-          ) : (
-            <p>Chat muncul di sini saat pembeli memesan lewat Jajanin.</p>
-          )}
-          <h3 className="heading">Draf WhatsApp dan Instagram</h3>
-          <p className="notice">
-            {dash.configured
-              ? 'Konfigurasi webhook Meta terpasang. Periksa isi draf sebelum menyimpannya.'
-              : 'WhatsApp dan Instagram belum terhubung. Tempel chat untuk mengisi pesanan secara otomatis.'}
-            {!shop.example && (
-              <>
-                <br />
-                ID lapak untuk pengaturan Meta <code>{shop.id}</code>
-              </>
-            )}
-          </p>
-          {dash.inbox.map((m) => (
-            <div className="panel top stack" key={m.ref}>
-              <b>
-                {m.channel} · {m.sender}
-              </b>
-              <p>{m.body}</p>
-              <div className="row">
-                <button className="primary small" onClick={() => show({ type: 'record', message: m })}>
-                  Periksa draf
-                </button>
-                <button
-                  className="secondary small"
-                  onClick={() => update('dismiss', { ref: m.ref }, 'Draf diabaikan')}
-                >
-                  Abaikan
-                </button>
-              </div>
-            </div>
+              <Icon />
+              <span>{name}</span>
+              <small>{short || name}</small>
+              {name === 'Chat masuk' && !!unread && <b>{unread}</b>}
+            </a>
           ))}
-        </>
-      )}
-      {tab === catalog && (
-        <>
-          <div className="spread wrap heading">
-            <div>
-              <h3>{catalog} lapak</h3>
-              <p>Diurutkan dari pesanan selesai selama 7 hari.</p>
+        </div>
+        <div className="partnerLinks">
+          <a
+            aria-label="Buka Jajanin"
+            title="Buka Jajanin"
+            href={service ? '/jasa' : '/makanan'}
+            onClick={() => {
+              localStorage.city = shop.city
+            }}
+          >
+            <ArrowUpRight />
+            <span>Buka Jajanin</span>
+          </a>
+          <button aria-label="Keluar" title="Keluar" onClick={logout} disabled={busy}>
+            <LogOut />
+            <span>Keluar</span>
+          </button>
+        </div>
+      </aside>
+      <main className="dashboard">
+        <div className="partnerTop spread">
+          <div className="row grow">
+            <span className="shopMark">
+              <Store size={22} />
+            </span>
+            <div className="grow">
+              <h2>{shop.name}</h2>
+              <p>
+                {shop.kind} &middot; {shop.city}
+                {shop.example ? ' (Demo)' : ''}
+              </p>
             </div>
             {!shop.example && (
-              <button className="primary" onClick={() => show({ type: 'product' })}>
-                <Plus />
-                Tambah {service ? 'layanan' : 'menu'}
+              <button
+                aria-label="Profil lapak"
+                title="Profil lapak"
+                className="circle"
+                onClick={() => show({ type: 'profile' })}
+              >
+                <PenLine />
               </button>
             )}
           </div>
-          {shop.example ? (
-            <p className="notice">
-              Katalog contoh tetap. Keluar dari demo dan daftar lapak untuk membuat katalog sendiri.
-            </p>
-          ) : null}
-          {products.map((p, i) => (
-            <article key={p.id} className="row menuLine wrap">
-              <b>#{i + 1}</b>
-              <ItemImg p={p} />
-              <div className="grow">
-                <b>{p.name}</b>
-                <p>
-                  {price(p.price)}
-                  {p.unit && ' / ' + p.unit} · {p.sold} dipesan
-                </p>
+          <button className="primary" aria-label="Catat pesanan" onClick={record}>
+            <Plus />
+            Catat<span> pesanan</span>
+          </button>
+        </div>
+        {tab === 'Pesanan' && (
+          <div className="stats">
+            <div>
+              <p>Pesanan aktif</p>
+              <h2>{open.length}</h2>
+            </div>
+            <div>
+              <p>Omzet 7 hari</p>
+              <h2>{price(completed.reduce((n, o) => n + total(o.items), 0))}</h2>
+            </div>
+            <div>
+              <p>{catalog} terlaris</p>
+              <h3>{products[0]?.sold ? products[0].name : 'Belum ada'}</h3>
+            </div>
+          </div>
+        )}
+        {error}
+        {tab === 'Laporan' && (
+          <Reports
+            products={products}
+            shop={shop}
+            orders={dash.orders}
+            open={(id) => show({ type: 'receipt', id })}
+          />
+        )}
+        {modal?.type === 'receipt' && <Receipt id={modal.id} close={close} />}
+        {tab === 'Pesanan' && (
+          <>
+            <div className="spread wrap heading">
+              <h3>Catatan pesanan</h3>
+              <select
+                aria-label="Status pesanan"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              >
+                {['Semua', 'Baru', 'Diproses', 'Selesai', 'Batal'].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+            {shown.length ? (
+              <div className="orderGrid">
+                {shown.map((o) => (
+                  <Order key={o.id} order={o}>
+                    <div className="row wrap">
+                      {o.status === 'Selesai' && (
+                        <ReceiptButton open={() => show({ type: 'receipt', id: o.id })} />
+                      )}
+                      {!!o.online && (
+                        <ThreadButton order={o} open={() => show({ type: 'thread', order: o })} />
+                      )}
+                      {o.phone && !shop.example && (
+                        <Chat
+                          phone={o.phone}
+                          text={
+                            'Halo ' +
+                            o.name +
+                            ', terkait pesanan #' +
+                            o.id.slice(0, 6).toUpperCase() +
+                            '.'
+                          }
+                        />
+                      )}
+
+                      {['Baru', 'Diproses'].includes(o.status) && (
+                        <>
+                          <button
+                            disabled={busy}
+                            className="link"
+                            onClick={() => show({ type: 'cancel', order: o })}
+                          >
+                            Batalkan
+                          </button>
+                          <button
+                            disabled={busy}
+                            className="primary small"
+                            onClick={() =>
+                              o.pending
+                                ? show({ type: 'verify', order: o })
+                                : update(
+                                    'status',
+                                    { id: o.id, status: o.status === 'Baru' ? 'Diproses' : 'Selesai' },
+                                    'Status diperbarui',
+                                  )
+                            }
+                          >
+                            {o.pending ? 'Cek kode' : o.status === 'Baru' ? 'Proses' : 'Selesaikan'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </Order>
+                ))}
               </div>
-              {!shop.example ? (
+            ) : (
+              <Empty
+                Icon={ReceiptText}
+                title={filter === 'Semua' ? 'Belum ada pesanan' : 'Belum ada pesanan dengan status ini'}
+                text={
+                  active.length
+                    ? 'Tempel chat WhatsApp atau Instagram untuk mengisi pesanan otomatis.'
+                    : 'Tambahkan katalog yang bisa dipesan pelanggan.'
+                }
+              >
+                <button className="primary" onClick={record}>
+                  {active.length ? 'Catat pesanan' : 'Kelola ' + catalog.toLowerCase()}
+                </button>
+              </Empty>
+            )}
+          </>
+        )}
+        {tab === 'Chat masuk' && (
+          <>
+            <div className="spread heading wrap">
+              <h3>Chat pembeli</h3>
+              <button className="secondary" onClick={record}>
+                <Plus />
+                Tempel chat
+              </button>
+            </div>
+            {chats.length ? (
+              chats.map((o) => (
+                <button
+                  key={o.id}
+                  className="choice chatRow"
+                  onClick={() => show({ type: 'thread', order: o })}
+                >
+                  <MessageCircle />
+                  <span className="grow">
+                    {o.name}
+                    <small>
+                      #{o.id.slice(0, 6).toUpperCase()} · {o.items[0].name} · {o.status}
+                    </small>
+                  </span>
+                  {o.unread > 0 && <b>{o.unread} baru</b>}
+                  <ChevronRight />
+                </button>
+              ))
+            ) : (
+              <p>Chat muncul di sini saat pembeli memesan lewat Jajanin.</p>
+            )}
+            <h3 className="heading">Draf WhatsApp dan Instagram</h3>
+            <p className="notice">
+              {dash.configured
+                ? 'Konfigurasi webhook Meta terpasang. Periksa isi draf sebelum menyimpannya.'
+                : 'WhatsApp dan Instagram belum terhubung. Tempel chat untuk mengisi pesanan secara otomatis.'}
+              {!shop.example && (
+                <>
+                  <br />
+                  ID lapak untuk pengaturan Meta <code>{shop.id}</code>
+                </>
+              )}
+            </p>
+            {dash.inbox.map((m) => (
+              <div className="panel top stack" key={m.ref}>
+                <b>
+                  {m.channel} · {m.sender}
+                </b>
+                <p>{m.body}</p>
                 <div className="row">
-                  <button
-                    className="secondary small"
-                    onClick={() => show({ type: 'product', product: p })}
-                  >
-                    Edit
+                  <button className="primary small" onClick={() => show({ type: 'record', message: m })}>
+                    Periksa draf
                   </button>
                   <button
                     className="secondary small"
-                    onClick={() => update('product', { id: p.id, toggle: true }, 'Ketersediaan diubah')}
+                    onClick={() => update('dismiss', { ref: m.ref }, 'Draf diabaikan')}
                   >
-                    {p.available ? 'Tandai habis' : 'Aktifkan'}
+                    Abaikan
                   </button>
                 </div>
-              ) : null}
-            </article>
-          ))}
-        </>
-      )}
-      {tab === 'Kalkulator HPP' && <CalculatorTab recipes={dash.recipes} after={after} />}
-      {modal?.type === 'thread' && (
-        <Conversation
-          order={modal.order}
-          side="seller"
-          partner={modal.order.name}
-          close={() => {
-            close()
-            run(load)
-          }}
-        />
-      )}
-      {modal?.type === 'verify' && <Verify order={modal.order} {...{ close, after }} />}
-      {modal?.type === 'profile' && <EditShop locked={!!products.length} {...{ shop, close, after }} />}
-      {modal?.type === 'record' && (
-        <Record {...{ close, after }} products={active} message={modal.message} />
-      )}
-      {modal?.type === 'product' && <Product {...{ close, after, service }} product={modal.product} />}
-      {modal?.type === 'cancel' && (
-        <Modal title="Batalkan pesanan?" close={close}>
-          <div className="stack">
-            <p>Pesanan {modal.order.name} tidak bisa diproses kembali setelah dibatalkan.</p>
-            <button
-              className="primary"
-              onClick={() =>
-                update('status', { id: modal.order.id, status: 'Batal' }, 'Pesanan dibatalkan')
-              }
-            >
-              Ya, batalkan
-            </button>
-          </div>
-        </Modal>
-      )}
+              </div>
+            ))}
+          </>
+        )}
+        {tab === catalog && (
+          <>
+            <div className="spread wrap heading">
+              <div>
+                <h3>{catalog} lapak</h3>
+                <p>Diurutkan dari pesanan selesai selama 7 hari.</p>
+              </div>
+              {!shop.example && (
+                <button className="primary" onClick={() => show({ type: 'product' })}>
+                  <Plus />
+                  Tambah {service ? 'layanan' : 'menu'}
+                </button>
+              )}
+            </div>
+            {shop.example ? (
+              <p className="notice">
+                Katalog contoh tetap. Keluar dari demo dan daftar lapak untuk membuat katalog sendiri.
+              </p>
+            ) : null}
+            {products.map((p, i) => (
+              <article key={p.id} className="row menuLine wrap">
+                <b>#{i + 1}</b>
+                <ItemImg p={p} />
+                <div className="grow">
+                  <b>{p.name}</b>
+                  <p>
+                    {price(p.price)}
+                    {p.unit && ' / ' + p.unit} · {p.sold} dipesan
+                  </p>
+                </div>
+                {!shop.example ? (
+                  <div className="row">
+                    <button
+                      className="secondary small"
+                      onClick={() => show({ type: 'product', product: p })}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      className="secondary small"
+                      onClick={() =>
+                        update('product', { id: p.id, toggle: true }, 'Ketersediaan diubah')
+                      }
+                    >
+                      {p.available ? 'Tandai habis' : 'Aktifkan'}
+                    </button>
+                  </div>
+                ) : null}
+              </article>
+            ))}
+          </>
+        )}
+        {tab === 'Kalkulator HPP' && <CalculatorTab recipes={dash.recipes} after={after} />}
+        {modal?.type === 'thread' && (
+          <Conversation
+            order={modal.order}
+            side="seller"
+            partner={modal.order.name}
+            close={() => {
+              close()
+              run(load)
+            }}
+          />
+        )}
+        {modal?.type === 'verify' && <Verify order={modal.order} {...{ close, after }} />}
+        {modal?.type === 'profile' && (
+          <EditShop locked={!!products.length} {...{ shop, close, after }} />
+        )}
+        {modal?.type === 'record' && (
+          <Record {...{ close, after }} products={active} message={modal.message} />
+        )}
+        {modal?.type === 'product' && <Product {...{ close, after, service }} product={modal.product} />}
+        {modal?.type === 'cancel' && (
+          <Modal title="Batalkan pesanan?" close={close}>
+            <div className="stack">
+              <p>Pesanan {modal.order.name} tidak bisa diproses kembali setelah dibatalkan.</p>
+              <button
+                className="primary"
+                onClick={() =>
+                  update('status', { id: modal.order.id, status: 'Batal' }, 'Pesanan dibatalkan')
+                }
+              >
+                Ya, batalkan
+              </button>
+            </div>
+          </Modal>
+        )}
+      </main>
     </div>
   )
 }

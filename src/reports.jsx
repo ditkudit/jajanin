@@ -10,7 +10,8 @@ import {
   ListOrdered,
   Table2,
 } from 'lucide-react'
-import { Modal, Empty, api } from './common'
+import { Modal, api } from './common'
+import { SalesChart, BestItems } from './sales-chart'
 import { price, total } from './domain'
 import {
   shopZone,
@@ -18,12 +19,14 @@ import {
   localStamp,
   dateLabel,
   salesInPeriod,
+  productTotals,
+  itemSales,
   summary,
   salesCsv,
   receiptNumber,
 } from './sales'
 
-function ExportOptions({ shop, rows, period, type, close }) {
+function ExportOptions({ shop, rows, period, type, selected, close }) {
   function download(byItem) {
     const data = salesCsv(shop, rows, byItem)
     const link = document.createElement('a')
@@ -37,6 +40,7 @@ function ExportOptions({ shop, rows, period, type, close }) {
       [
         shop.example ? 'demo' : 'jajanin',
         name,
+        ...(selected ? ['item-' + selected.id.slice(0, 8)] : []),
         byItem ? 'produk' : 'transaksi',
         type.toLowerCase(),
         period.first,
@@ -50,6 +54,7 @@ function ExportOptions({ shop, rows, period, type, close }) {
       <p>
         {period.label} · {rows.length} transaksi selesai
       </p>
+      {selected && <p className="notice">Hanya subtotal {selected.name} yang masuk CSV.</p>}
       {[
         [Table2, 'Per transaksi', 'Satu baris per pesanan, termasuk rincian dan total.'],
         [
@@ -73,35 +78,108 @@ function ExportOptions({ shop, rows, period, type, close }) {
 }
 
 const pageSize = 20
-export function Reports({ shop, orders, open }) {
+
+// Local preview for demo shops. Use the same sample for each date across all four periods.
+function sampleSales(products, period) {
+  const rows = []
+  const day = 86400000
+  for (let date = period.start; date < period.end; date += day) {
+    const index = Math.floor(date / day)
+    for (let hour = 8; hour <= 20; hour++) {
+      const value = Math.abs(Math.floor(Math.sin(index * 24 + hour) * 10000))
+      if (value < 2000) continue
+      const { id, name, price } = products[value % products.length]
+      const qty = 1 + (Math.floor(value / 10) % 4)
+      rows.push({
+        status: 'Selesai',
+        finished: date + hour * 3600000,
+        items: [{ id, name, price, qty }],
+      })
+    }
+  }
+  return rows
+}
+
+export function Reports({ shop, orders, products, open }) {
   const zone = shopZone(shop.province)
-  const today = localStamp(Date.now(), zone).slice(0, 10)
+  const now = Date.now()
+  const today = localStamp(now, zone).slice(0, 10)
   const [type, setType] = useState('Bulanan')
   const [date, setDate] = useState(today)
+  const [previewDate, setPreviewDate] = useState('')
+  const preview = !!(shop.example && products.length && previewDate)
+  const yesterday = localStamp(now - 86400000, zone).slice(0, 10)
+  const latest = preview ? yesterday : today
   const [page, setPage] = useState(0)
+  const [item, setItem] = useState('')
+  function chooseItem(id) {
+    setItem(id)
+    setPage(0)
+  }
   const [exporting, setExporting] = useState(false)
-  const period = periodFor(date, type, zone)
-  const rows = salesInPeriod(orders, period)
+  const period = periodFor(preview ? previewDate : date, type, zone)
+  const sales = preview
+    ? sampleSales(products, {
+        start: period.start,
+        end: Math.min(period.end, periodFor(today, 'Harian', zone).start),
+      })
+    : salesInPeriod(orders, period)
+  const ranking = productTotals(sales, products)
+  const selected = ranking.find((p) => p.id === item)
+  const rows = itemSales(sales, item)
   const { omzet, average, units } = summary(rows)
   const pages = Math.ceil(rows.length / pageSize)
-  const current = period.next > today
+  const current = period.next > latest
   function choose(d) {
-    if (!/^\d{4}-\d\d-\d\d$/.test(d) || d < '1900-01-01' || d > today) return
-    setDate(d)
+    if (!/^\d{4}-\d\d-\d\d$/.test(d) || d < '1900-01-01' || d > latest) return
+    if (preview) setPreviewDate(d)
+    else setDate(d)
     setPage(0)
   }
   return (
     <section className="reports">
       <div className="spread wrap heading">
-        <h2>Laporan transaksi</h2>
-        <button className="primary" disabled={!rows.length} onClick={() => setExporting(true)}>
-          <Download />
-          Ekspor CSV
-        </button>
+        <h2>{preview ? 'Contoh grafik' : 'Laporan transaksi'}</h2>
+        {preview ? (
+          <button
+            className="secondary"
+            onClick={() => {
+              setPreviewDate('')
+              chooseItem('')
+            }}
+          >
+            Tutup contoh
+          </button>
+        ) : (
+          <button className="primary" disabled={!rows.length} onClick={() => setExporting(true)}>
+            <Download />
+            Ekspor CSV
+          </button>
+        )}
       </div>
+      {!!shop.example && !!products.length && (
+        <div className="spread wrap notice sampleNotice">
+          {preview ? (
+            <span>Data fiktif untuk mencoba grafik. Angka ini tidak disimpan atau diekspor.</span>
+          ) : (
+            <>
+              <span>Ingin mencoba grafik dengan data fiktif?</span>
+              <button
+                className="link"
+                onClick={() => {
+                  setPreviewDate(Number(today.slice(0, 4)) - 1 + '-12-31')
+                  chooseItem('')
+                }}
+              >
+                Lihat contoh grafik
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div className="reportFilters spread wrap">
         <div className="periodToggle" role="group" aria-label="Periode laporan">
-          {['Harian', 'Mingguan', 'Bulanan'].map((t) => (
+          {['Harian', 'Mingguan', 'Bulanan', 'Tahunan'].map((t) => (
             <button
               key={t}
               aria-pressed={t === type}
@@ -128,9 +206,9 @@ export function Reports({ shop, orders, open }) {
             <input
               aria-label="Pilih tanggal laporan"
               type="date"
-              value={date}
+              value={preview ? previewDate : date}
               min="1900-01-01"
-              max={today}
+              max={latest}
               onChange={(e) => choose(e.target.value)}
               onClick={(e) => e.currentTarget.showPicker?.()}
             />
@@ -139,13 +217,21 @@ export function Reports({ shop, orders, open }) {
             aria-label="Periode berikutnya"
             disabled={current}
             onClick={() =>
-              choose(period.next === periodFor(today, type, zone).first ? today : period.next)
+              choose(period.next === periodFor(latest, type, zone).first ? latest : period.next)
             }
           >
             <ChevronRight />
           </button>
         </div>
       </div>
+      {selected && (
+        <div className="selectedProduct spread wrap">
+          <b>{selected.name}</b>
+          <button className="link" onClick={() => chooseItem('')}>
+            Tampilkan semua item
+          </button>
+        </div>
+      )}
       <div className="reportSummary">
         <div>
           <p>Omzet</p>
@@ -153,14 +239,14 @@ export function Reports({ shop, orders, open }) {
         </div>
         <div>
           <p>Transaksi</p>
-          <strong>{rows.length}</strong>
+          <strong>{rows.length.toLocaleString('id-ID')}</strong>
         </div>
         <div>
           <p>Item terjual</p>
-          <strong>{units}</strong>
+          <strong>{units.toLocaleString('id-ID')}</strong>
         </div>
         <div>
-          <p>Rata-rata transaksi</p>
+          <p>Rata-rata per transaksi</p>
           <strong>{price(average)}</strong>
         </div>
       </div>
@@ -170,18 +256,26 @@ export function Reports({ shop, orders, open }) {
           {type === 'Mingguan' ? ' · Senin–Minggu' : ''}.
         </p>
         {!current && (
-          <button className="link" onClick={() => choose(today)}>
-            Kembali ke periode ini
+          <button className="link" onClick={() => choose(latest)}>
+            {preview ? 'Ke contoh terbaru' : 'Kembali ke periode ini'}
           </button>
         )}
       </div>
-      {rows.length ? (
-        <div className="salesList">
+      <div className="analytics">
+        <SalesChart {...{ rows, period, item, chooseItem }} products={ranking} />
+        <BestItems products={ranking} chooseItem={chooseItem} selected={item} />
+      </div>
+      {!preview && rows.length > 0 && (
+        <div className="salesList panel">
+          <h3>Rincian transaksi</h3>
+          {selected && (
+            <p>Subtotal hanya mencakup item terpilih. Struk tetap mencakup seluruh pesanan.</p>
+          )}
           <div className="saleRow saleHead">
             <span>Waktu selesai</span>
             <span>Pesanan</span>
             <span>Sumber</span>
-            <span>Total</span>
+            <span>{item ? 'Subtotal' : 'Total'}</span>
             <span>Struk</span>
           </div>
           {rows.slice(page * pageSize, (page + 1) * pageSize).map((o) => {
@@ -215,15 +309,9 @@ export function Reports({ shop, orders, open }) {
             </div>
           )}
         </div>
-      ) : (
-        <Empty
-          Icon={ReceiptText}
-          title="Belum ada transaksi selesai"
-          text="Pilih periode lain atau selesaikan pesanan di tab Pesanan."
-        />
       )}
-      {exporting && (
-        <ExportOptions {...{ shop, rows, period, type }} close={() => setExporting(false)} />
+      {!preview && exporting && (
+        <ExportOptions {...{ shop, rows, period, type, selected }} close={() => setExporting(false)} />
       )}
     </section>
   )

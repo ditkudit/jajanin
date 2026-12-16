@@ -230,3 +230,15 @@ export function Order({ order, shop, children, confirmation, openShop }) {
     </article>
   )
 }
+
+export function watchSession() {
+  const onSession = (event) => {
+    if (event.key === 'sessionChanged' || event.persisted) location.reload()
+  }
+  window.addEventListener('storage', onSession)
+  window.addEventListener('pageshow', onSession)
+  return () => {
+    window.removeEventListener('storage', onSession)
+    window.removeEventListener('pageshow', onSession)
+  }
+}

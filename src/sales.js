@@ -24,18 +24,25 @@ export function periodFor(date, type, zone) {
   const anchor = new Date(date + 'T00:00:00Z')
   const month = type === 'Bulanan'
   const week = type === 'Mingguan'
+  const year = type === 'Tahunan'
+  if (year) anchor.setUTCMonth(0, 1)
   if (month) anchor.setUTCDate(1)
   if (week) anchor.setUTCDate(anchor.getUTCDate() - ((anchor.getUTCDay() + 6) % 7))
   const first = anchor.getTime()
   const shift = (n) =>
-    month
-      ? Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + n, 1)
-      : first + n * (week ? 7 : 1) * day
+    year
+      ? Date.UTC(anchor.getUTCFullYear() + n, 0, 1)
+      : month
+        ? Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + n, 1)
+        : first + n * (week ? 7 : 1) * day
   const next = shift(1)
-  const label = month
-    ? longMonth.format(first)
-    : shortDate.format(first) + (week ? ' – ' + shortDate.format(next - day) : '')
+  const label = year
+    ? String(anchor.getUTCFullYear())
+    : month
+      ? longMonth.format(first)
+      : shortDate.format(first) + (week ? ' – ' + shortDate.format(next - day) : '')
   return {
+    type,
     label,
     first: isoDay(first),
     prev: isoDay(shift(-1)),
@@ -49,6 +56,65 @@ export function salesInPeriod(orders, { start, end }) {
   return orders
     .filter((o) => o.status === 'Selesai' && o.finished >= start && o.finished < end)
     .sort((a, b) => b.finished - a.finished)
+}
+
+// Keep the original order intact for receipts. A product view counts only its own lines.
+export function itemSales(orders, id) {
+  if (!id) return orders
+  return orders.flatMap((order) => {
+    const items = order.items.filter((item) => item.id === id)
+    return items.length ? [{ ...order, items }] : []
+  })
+}
+
+export function productTotals(orders, products) {
+  const totals = new Map(products.map(({ id, name }) => [id, { id, name, units: 0, omzet: 0 }]))
+  for (const { items } of orders) {
+    for (const { id, name, qty, price } of items) {
+      if (!totals.has(id)) totals.set(id, { id, name, units: 0, omzet: 0 })
+      const product = totals.get(id)
+      product.units += qty
+      product.omzet += price * qty
+    }
+  }
+  return Array.from(totals.values()).sort((a, b) => b.units - a.units || b.omzet - a.omzet)
+}
+
+const hours = 3600000
+const dayNames = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
+const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+
+// start and end already include the shop's UTC offset, with end exclusive.
+export function salesSeries(orders, { first, start, end, type }) {
+  const hourly = type === 'Harian'
+  const annual = type === 'Tahunan'
+  const interval = hourly ? hours : day
+  const base = Date.parse(first)
+  const buckets = Array.from({ length: annual ? 12 : (end - start) / interval }, (_, i) => {
+    const label = annual
+      ? monthNames[i]
+      : hourly
+        ? String(i).padStart(2, '0')
+        : type === 'Mingguan'
+          ? dayNames[i]
+          : String(i + 1)
+    const title = annual
+      ? label + ' ' + first.slice(0, 4)
+      : hourly
+        ? label + '.00 - ' + label + '.59'
+        : dateLabel(isoDay(base + i * day))
+    return { label, title, omzet: 0, units: 0, transactions: 0 }
+  })
+  for (const order of orders) {
+    if (order.status !== 'Selesai' || order.finished < start || order.finished >= end) continue
+    const elapsed = order.finished - start
+    const index = annual ? new Date(base + elapsed).getUTCMonth() : Math.floor(elapsed / interval)
+    const point = buckets[index]
+    point.omzet += total(order.items)
+    point.units += count(order)
+    point.transactions++
+  }
+  return buckets
 }
 
 const count = (o) => o.items.reduce((n, i) => n + i.qty, 0)

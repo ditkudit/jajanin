@@ -1,6 +1,7 @@
 import {
   Account,
   BuyerForm,
+  SwitchRole,
   Contact,
   Conversation,
   ThreadButton,
@@ -33,6 +34,7 @@ import {
 } from 'lucide-react'
 import {
   api,
+  watchSession,
   Empty,
   Sticker,
   icons,
@@ -45,7 +47,6 @@ import {
   Order,
 } from './common'
 import { categories, services, normalize, price, total, pages, pagePath } from './domain'
-import { Access, Merchant } from './merchant'
 import { ProductGrid } from './product-grid'
 import { Receipt, ReceiptButton } from './reports'
 import '@fontsource-variable/nunito'
@@ -88,14 +89,13 @@ function App() {
   const [cart, setCart] = useState(null)
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
-  const theme = (page === 'Lapak Saya' && data?.owner?.kind) || kind
   useLayoutEffect(() => {
     const root = document.documentElement
-    root.dataset.kategori = theme
+    root.dataset.kategori = kind
     document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root)
       .getPropertyValue('--surface')
       .trim()
-  }, [theme])
+  }, [kind])
   const timer = useRef()
   const notify = (text) => {
     clearTimeout(timer.current)
@@ -114,15 +114,7 @@ function App() {
   }
   useEffect(() => {
     refresh().catch(() => setFailed(true))
-    const onSession = (event) => {
-      if (event.key === 'sessionChanged' || event.persisted) location.reload()
-    }
-    window.addEventListener('storage', onSession)
-    window.addEventListener('pageshow', onSession)
-    return () => {
-      window.removeEventListener('storage', onSession)
-      window.removeEventListener('pageshow', onSession)
-    }
+    return watchSession()
   }, [])
   useEffect(() => {
     const id = setInterval(() => {
@@ -146,14 +138,14 @@ function App() {
     return () => window.removeEventListener('popstate', syncPage)
   }, [])
   useEffect(() => {
-    const title = route.tab ? route.tab + ' · Lapak Saya' : page === 'Jelajah' ? kind : page
+    const title = page === 'Jelajah' ? kind : page
     document.title = title + ' | Jajanin'
   }, [route])
   function go(path, activeKind = kind) {
     if (path !== route.path) history.pushState({ kind: activeKind }, '', path)
     else if (history.state?.kind !== activeKind) history.replaceState({ kind: activeKind }, '', path)
     syncPage()
-    if (!pages[path].tab || !route.tab) window.scrollTo(0, 0)
+    window.scrollTo(0, 0)
   }
   function goCity(c) {
     goCityOnly(c)
@@ -216,8 +208,7 @@ function App() {
   const cartCount = Object.values(cart?.qty || {}).reduce((a, b) => a + b, 0)
   const close = () => show(null)
   const visible = all || filtered || favPage ? matches : matches.slice(0, 4)
-  const dashboard = page === 'Lapak Saya' && data.owner
-  const blocked = (route.tab && data.buyer) || (data.owner && ['Akun pembeli', 'Pesanan'].includes(page))
+  const blocked = data.owner && ['Akun pembeli', 'Pesanan'].includes(page)
   return (
     <>
       <header>
@@ -274,14 +265,10 @@ function App() {
               <ShoppingBag />
               {!!cartCount && <b>{cartCount}</b>}
             </button>
-            <button
-              className={'merchantButton ' + (route.tab ? 'selected' : '')}
-              aria-label="Lapak Saya"
-              onClick={() => go('/lapak')}
-            >
+            <a className="merchantButton" href="/mitra" aria-label="Jajanin Mitra">
               <Store size={19} />
-              <span>Lapak Saya</span>
-            </button>
+              <span>{data.owner ? 'Portal Mitra' : 'Masuk Mitra'}</span>
+            </a>
           </div>
         </div>
       </header>
@@ -607,10 +594,6 @@ function App() {
           </>
         )}
         {page === 'Akun pembeli' && !blocked && <Account buyer={data.buyer} done={refresh} go={go} />}
-        {route.tab && !data.owner && !blocked && <Access data={data} done={enterShop} />}
-        {dashboard && (
-          <Merchant {...{ data, go, refresh, notify, home }} section={route.tab} key={data.owner.id} />
-        )}
       </main>
       <footer className="container spread wrap">
         <span>Jajanin · {local.some((s) => s.example) ? 'Termasuk data contoh' : 'UMKM lokal'}</span>
@@ -671,45 +654,10 @@ function App() {
       )}
     </>
   )
-  async function enterShop() {
-    const v = await refresh()
-    setCart(null)
-    goCityOnly(v.owner.city)
-    go(route.path, v.owner.kind)
-  }
   function goCityOnly(c) {
     setCity(c)
     localStorage.city = c
   }
-}
-
-function SwitchRole({ owner, done }) {
-  const { run, error, busy } = useAction()
-  return (
-    <div className="stack">
-      <h2>{owner ? 'Masuk sebagai pembeli' : 'Masuk ke lapak'}</h2>
-      <p>
-        {owner
-          ? 'Kamu sedang masuk sebagai pelapak di ' + owner.name + '.'
-          : 'Kamu sedang masuk sebagai pembeli.'}{' '}
-        Keluar dulu untuk berganti peran di browser ini.
-      </p>
-      {!!owner?.example && <p className="notice">Sesi demo berakhir saat kamu keluar.</p>}
-      {error}
-      <button
-        className="primary"
-        disabled={busy}
-        onClick={() =>
-          run(async () => {
-            await api(owner ? 'access' : 'buyer', { mode: 'logout' })
-            await done()
-          })
-        }
-      >
-        {owner ? 'Keluar dari lapak' : 'Keluar dari akun pembeli'}
-      </button>
-    </div>
-  )
 }
 
 function CancelOrder({ order, close, refresh }) {
