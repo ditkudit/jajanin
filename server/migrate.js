@@ -1,3 +1,4 @@
+import { checkoutTables } from './checkout.js'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -12,6 +13,8 @@ const tables = [
   'receipt_shops',
   'confirmations',
   'buyer_cancellations',
+  'shop_checkout',
+  'order_checkout',
   'messages',
   'recipes',
   'inbox',
@@ -81,6 +84,7 @@ export async function importDatabase(db, env, schema = 'jajanin') {
       await tx`SET LOCAL search_path TO ${tx(schema)}`
       await tx.unsafe(ddl)
       await tx.unsafe(cancellationTable)
+      for (const statement of checkoutTables) await tx.unsafe(statement)
       const counts = {}
       for (const table of tables) counts[table] = await copyTable(tx, db, table)
       await tx`SELECT setval(pg_get_serial_sequence('messages','id'),COALESCE(MAX(id),1),count(*)>0) FROM messages`
