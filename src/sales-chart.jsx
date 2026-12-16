@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { price } from './domain'
 import { salesSeries } from './sales'
 
@@ -81,7 +82,25 @@ function Chart({ series, metric }) {
         <small className="axisUnit">{unit}</small>
       </div>
       <div className="pointReadout" aria-live="polite">
-        <span>{current.title}</span>
+        <span className="pointPicker">
+          <button
+            type="button"
+            aria-label="Titik sebelumnya"
+            disabled={selected === 0}
+            onClick={() => setSelection(selected - 1)}
+          >
+            <ChevronLeft size={17} />
+          </button>
+          {current.title}
+          <button
+            type="button"
+            aria-label="Titik berikutnya"
+            disabled={selected === series.length - 1}
+            onClick={() => setSelection(selected + 1)}
+          >
+            <ChevronRight size={17} />
+          </button>
+        </span>
         <b>{price(current.omzet)}</b>
         <span>{units.format(current.units)} item</span>
         <span>{units.format(current.transactions)} transaksi</span>

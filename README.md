@@ -58,8 +58,16 @@ Periksa jumlah dan total Rp41.000. Simpan setelah benar. Untuk pembeli yang data
 - Untuk pesanan pertama di lapak terdaftar, buka **Pesanan** lalu **Kirim kode via WhatsApp**. Pembeli sendiri yang mengirim pesan. Pemilik mencocokkan pengirim dengan nomor di pesanan lalu mengisi **Cek kode**. Jangan menerima kode melalui chat aplikasi. Setelah ada satu pesanan selesai, pembeli yang sama tidak perlu mengulang langkah ini di lapak tersebut.
 - Ini konfirmasi manual per lapak, bukan autentikasi OTP saat pendaftaran. Nomor yang didaftarkan orang lain dapat tertahan. Belum ada pemulihan akun otomatis.
 - **Buat pesanan** membuka ringkasan akhir. Pilih **Ya, pesan** untuk mengirim atau **Tidak, kembali** untuk mengubah isian. Pesanan berstatus **Baru** yang belum masuk tahap pemeriksaan atau penerimaan dana bisa dibatalkan di **Pesanan saya** dengan alasan yang terlihat oleh pembeli dan lapak terkait. Setelah 3 pembatalan oleh pembeli dalam satu jam di lapak yang sama, pembeli harus menunggu 15 menit sejak pembatalan terakhir sebelum memesan lagi di sana. Pembatalan oleh penjual tidak dihitung.
-- Server membatasi pesanan aktif, pesanan berulang, percobaan masuk, percobaan kode dan jumlah pesan. Gunakan HTTPS dengan `SECURE_COOKIE=1` dan reverse proxy yang menimpa `X-Forwarded-For` seperti konfigurasi VM proyek.
-- Chat per pesanan ada di **Pesanan** untuk pembeli serta **Pesanan** dan **Chat masuk** untuk pemilik. Percakapan diperbarui setiap empat detik saat dibuka, dan hanya bisa dibaca setelah selesai atau batal. Draf Meta terpisah dari chat ini.
+- Setiap akun pembeli boleh punya **satu pesanan aktif per lapak, maksimal dua lapak berbeda**. Pesanan **Baru** dan **Diproses** tetap dihitung ketika pembeli pindah perangkat atau masuk ulang. Setelah pesanan selesai atau dibatalkan, slotnya bebas. Simulasi dan catatan penjualan manual tidak memakai slot pembeli.
+- Tiket lokasi juga menjadi kunci satu kali untuk pesanan tersebut. Saat sambungan terputus, pengiriman ulang dengan tiket, sesi, dan rincian yang sama mengembalikan nomor pesanan semula. Mengubah rincian pada tiket yang sudah dipakai akan ditolak. Formulir kasir dan simulasi memakai kunci per formulir. Server menyimpan hash kunci dan rincian bersama referensi pesanan dalam transaksi yang sama.
+- Chat per pesanan ada di **Pesanan** untuk pembeli serta **Pesanan** dan **Chat masuk** untuk pemilik. Saat dibuka, chat memeriksa pesan baru tiap empat detik selama tab terlihat. Pemeriksaan berhenti saat pesanan selesai atau batal. Riwayat masih bisa dibaca. Draf Meta terpisah dari chat ini.
+
+### Batas aktivitas dan pembaruan data
+
+- Server membatasi frekuensi pendaftaran, login, pesanan, kode, chat, pengambilan data, perubahan katalog, catatan kasir, unggahan, HPP dan webhook. Respons HTTP 429 menyertakan `Retry-After` dalam detik. Gunakan HTTPS dengan `SECURE_COOKIE=1` dan reverse proxy yang menimpa `X-Forwarded-For` seperti konfigurasi VM proyek.
+- Katalog memuat foto unggahan melalui URL terpisah. Browser dapat menyimpan foto produk yang tersedia selama lima menit. Bukti pembayaran dan QRIS tetap melalui jalur pembayaran. Membuka katalog sebagai pengunjung tidak memerlukan pembuatan sesi.
+- Saat pembaruan berkala, penanda versi yang masih sesuai menghasilkan respons singkat. Perubahan data terkait, restart atau pergantian interval lima menit memicu pengambilan ulang. API selalu memeriksa sesi lebih dahulu.
+- Batas pesanan aktif dan catatan pengiriman ulang memakai database. Penghitung frekuensi, tiket lokasi yang belum dipakai, dan versi data ada di memori satu proses. Restart mengosongkan memori ini. Siapkan penyimpanan bersama untuk ketiganya sebelum menjalankan beberapa proses.
 
 ## Data dan ranking
 

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, Check } from 'lucide-react'
 import { pages, pagePath } from './domain'
-import { watchSession, api, Empty, BrandLoading } from './common'
+import { watchSession, useRefresh, Empty, BrandLoading } from './common'
 import { SwitchRole } from './market'
 import { Merchant, Access, MitraBrand } from './merchant'
 import '@fontsource-variable/nunito'
@@ -21,16 +21,11 @@ function Portal() {
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
   const timer = useRef()
-  const request = useRef(0)
   const section = pages[path].tab
-  const refresh = async () => {
-    const id = ++request.current
-    const next = await api('mitra')
-    if (id === request.current) {
-      setData(next)
-      setFailed(false)
-    }
-  }
+  const refresh = useRefresh('mitra', (next) => {
+    setData(next)
+    setFailed(false)
+  })
   function notify(text) {
     clearTimeout(timer.current)
     setMessage(text)
@@ -58,7 +53,7 @@ function Portal() {
   useEffect(() => {
     if (!data?.owner) return
     const poll = setInterval(() => {
-      if (document.visibilityState === 'visible') refresh().catch(() => {})
+      refresh(true).catch(() => {})
     }, 30000)
     return () => clearInterval(poll)
   }, [data?.owner?.id])

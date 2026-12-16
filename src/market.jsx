@@ -509,30 +509,46 @@ export function Conversation({ order, side, partner, close }) {
   const [text, set] = useState('')
   const [failed, setFailed] = useState(false)
   const { run, busy, error } = useAction()
-  const scroll = useRef(null),
-    lastSeen = useRef(0),
-    epoch = useRef(0)
+  const [status, setStatus] = useState(order.status)
+  const scroll = useRef(null)
+  const cursor = useRef(0)
+  const unread = useRef(0)
+  const pending = useRef(false)
+  const epoch = useRef(0)
+  const timer = useRef()
   const data = { side, order: order.id }
   async function load() {
     const latest = ++epoch.current
-    const rows = await api('chat?' + new URLSearchParams(data))
-    if (latest !== epoch.current) return
-    setMessages(rows)
-    setFailed(false)
-    const last = rows.at(-1)?.id
-    if (last > lastSeen.current && document.visibilityState === 'visible') {
-      await api('chat', { ...data, seen: last })
-      lastSeen.current = last
+    pending.current = true
+    try {
+      const { messages: rows, status: current } = await api(
+        'chat?' + new URLSearchParams({ ...data, after: cursor.current }),
+      )
+      if (latest !== epoch.current) return
+      setStatus(current)
+      setFailed(false)
+      if (rows.length) {
+        setMessages((previous) => [...previous, ...rows])
+        cursor.current = rows.at(-1).id
+        if (rows.some((m) => m.side !== side)) unread.current = cursor.current
+      }
+      if (unread.current && document.visibilityState === 'visible') {
+        await api('chat', { ...data, seen: unread.current })
+        if (latest === epoch.current) unread.current = 0
+      }
+      if (!unread.current && ['Batal', 'Selesai'].includes(current)) clearInterval(timer.current)
+    } finally {
+      if (latest === epoch.current) pending.current = false
     }
   }
   useEffect(() => {
     const tick = () => {
-      if (document.visibilityState === 'visible') load().catch(() => setFailed(true))
+      if (!pending.current && document.visibilityState === 'visible') load().catch(() => setFailed(true))
     }
     tick()
-    const id = setInterval(tick, 4000)
+    timer.current = setInterval(tick, 4000)
     return () => {
-      clearInterval(id)
+      clearInterval(timer.current)
       epoch.current++
     }
   }, [])
@@ -558,7 +574,7 @@ export function Conversation({ order, side, partner, close }) {
           {failed && <p>Chat belum dapat dimuat. Mencoba lagi…</p>}
         </div>
         {error}
-        {['Batal', 'Selesai'].includes(order.status) ? (
+        {['Batal', 'Selesai'].includes(status) ? (
           <p>Percakapan ditutup.</p>
         ) : (
           <form

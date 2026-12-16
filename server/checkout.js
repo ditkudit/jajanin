@@ -1,14 +1,45 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { authenticate, check, str } from './market.js'
 import { total } from '../src/domain.js'
 
 // Keep large images and payment instructions off catalog and order-list responses.
 export const checkoutTables = [
+  'CREATE TABLE IF NOT EXISTS order_submissions(request_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, orderId TEXT UNIQUE NOT NULL REFERENCES orders(id))',
+  "CREATE INDEX IF NOT EXISTS active_customer_orders ON orders(customer) WHERE scope=shop AND status IN ('Baru','Diproses')",
   'CREATE TABLE IF NOT EXISTS shop_checkout(shop TEXT PRIMARY KEY REFERENCES shops(id), revision TEXT NOT NULL, delivery INTEGER NOT NULL, bank TEXT, qris TEXT)',
   'CREATE TABLE IF NOT EXISTS order_checkout(orderId TEXT PRIMARY KEY REFERENCES orders(id), method TEXT NOT NULL, paystate TEXT NOT NULL, destination TEXT, proof TEXT, reported BIGINT, verified BIGINT, delivery INTEGER NOT NULL, address TEXT, lat DOUBLE PRECISION, lng DOUBLE PRECISION, distance INTEGER NOT NULL)',
 ]
 export const summaryFields = 'c.method,c.paystate,c.delivery,c.address,c.lat,c.lng,c.distance'
 export const orderJoin = ' FROM orders LEFT JOIN order_checkout c ON c.orderId=orders.id '
+
+const hash = (fields) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
+
+// The buyer or seller row is already locked by the enclosing transaction.
+// Real orders use the server-issued location ticket, scoped to the login session.
+export async function submission(db, sid, placing, store, b) {
+  const online = placing && !store.example
+  const nonce = online ? b.ticket : b.requestId
+  if (!nonce) return null // Older POS clients have no nonce. GPS is still required by order().
+  const key = hash([sid, placing, str(nonce, 64, true)])
+  const fingerprint = hash([
+    key,
+    store.id,
+    b.items.map(({ id, price, qty }) => [id, price, qty]),
+    b.note,
+    ...(online ? [b.method, b.fulfillment, b.address] : []),
+    ...(!placing ? [b.name, b.phone, b.channel, b.ref] : []),
+  ])
+  const previous = await db.one(
+    'SELECT o.id,s.fingerprint FROM order_submissions s JOIN orders o ON o.id=s.orderId WHERE s.request_key=?',
+    key,
+  )
+  check(
+    !previous || previous.fingerprint === fingerprint,
+    'Pesanan ini sudah dikirim dengan detail berbeda. Periksa daftar pesanan.',
+    409,
+  )
+  return { key, fingerprint, id: previous?.id }
+}
 
 const rad = Math.PI / 180
 export function meters(a, b) {
@@ -27,7 +58,7 @@ function withinRange(shop, point) {
   )
   return Math.ceil(distance)
 }
-function image(value) {
+export function image(value) {
   check(
     typeof value === 'string' &&
       value.length < 900000 &&
@@ -149,7 +180,9 @@ export function locationChecks() {
       )
       const point = { lat, lng }
       const previous = recent.get(buyer.id)
-      if (previous) previous.ticket = null
+      const fixes = previous?.fixes || new Map()
+      const key = sid + ':' + shop.id
+      fixes.delete(key)
       if (previous && now - previous.seen < 600000) {
         check(
           meters(point, previous.point) <= 1000 + Math.max(0, now - previous.seen) * 0.06,
@@ -158,12 +191,14 @@ export function locationChecks() {
         )
       }
       // An out-of-range fix must still count when checking the next movement.
-      recent.set(buyer.id, { point, seen: now })
+      recent.set(buyer.id, { point, seen: now, fixes })
       const distance = withinRange(shop, point)
       const config = await options(db, shop.id)
       const ticket = randomUUID()
       const expires = timestamp + 120000
-      recent.set(buyer.id, {
+      // Two checkout screens can be open at different shops or on two devices.
+      if (fixes.size >= 2) fixes.delete(fixes.keys().next().value)
+      fixes.set(key, {
         point,
         sid,
         shop: shop.id,
@@ -182,7 +217,9 @@ export function locationChecks() {
       }
     },
     async order({ db, buyer, sid, store, b, id }) {
-      const fix = recent.get(buyer.id)
+      const fixes = recent.get(buyer.id)?.fixes
+      const key = sid + ':' + store.id
+      const fix = fixes?.get(key)
       check(
         fix &&
           fix.ticket &&
@@ -226,12 +263,12 @@ export function locationChecks() {
         delivery ? fix.point.lng : null,
         distance,
       )
-      fix.ticket = null
+      fixes.delete(key)
     },
   }
 }
 
-export async function payment({ db, b, route, searchParams, buyer, scope, limit }) {
+export async function payment({ db, b, route, searchParams, buyer, scope, limit, touch }) {
   const read = route === 'GET /api/payment'
   const id = str(read ? searchParams.get('id') : b.id, 64, true)
   check(scope || buyer, 'Masuk dulu.', 401)
@@ -283,6 +320,7 @@ export async function payment({ db, b, route, searchParams, buyer, scope, limit 
       id,
     )
   }
+  touch(order)
   return { ok: true }
 }
 

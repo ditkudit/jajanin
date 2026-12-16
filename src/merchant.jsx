@@ -27,7 +27,20 @@ import {
   ArrowRight,
   MessageCircle,
 } from 'lucide-react'
-import { Modal, api, Empty, useAction, Order, Chat, Quantities, pick, ItemImg, Wordmark } from './common'
+import {
+  Modal,
+  api,
+  Empty,
+  useAction,
+  useRefresh,
+  formKey,
+  Order,
+  Chat,
+  Quantities,
+  pick,
+  ItemImg,
+  Wordmark,
+} from './common'
 import { extract, price, total, calculate, categories, services } from './domain'
 
 export function Access({ data, done }) {
@@ -136,11 +149,11 @@ export function Merchant({ data, go, refresh, notify, section }) {
   const { run, error, busy } = useAction()
   const products = data.products.filter((p) => p.shop === shop.id)
   const active = products.filter((p) => p.available)
-  const load = async () => setDash(await api('dashboard'))
+  const load = useRefresh('dashboard', setDash)
   useEffect(() => {
     run(load)
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') load().catch(() => {})
+      load(true).catch(() => {})
     }, 12000)
     return () => clearInterval(timer)
   }, [])
@@ -539,6 +552,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
 }
 
 function Record({ products, message, close, after }) {
+  const [requestId] = useState(formKey)
   const [channel, setChannel] = useState(message?.channel || 'WhatsApp')
   const [raw, setRaw] = useState(message?.body || '')
   const [form, setForm] = useState(message?.parsed || { name: '', phone: '', note: '' })
@@ -568,14 +582,15 @@ function Record({ products, message, close, after }) {
   }
   const save = () =>
     run(async () => {
-      await api('record', {
+      const { replayed } = await api('record', {
         ...form,
+        requestId,
         name: form.name.trim() || 'Pelanggan',
         channel,
         items,
         ref: message?.ref,
       })
-      await after('Pesanan berhasil dicatat')
+      await after(replayed ? 'Pesanan ini sudah tercatat' : 'Pesanan berhasil dicatat')
     })
   return (
     <Modal title="Catat pesanan" close={close}>
@@ -806,20 +821,35 @@ function Product({ product, close, after, service }) {
     run(async () => {
       if (file.size > 10000000) throw Error('Ukuran maksimum foto 10 MB.')
       const image = await createImageBitmap(file)
-      const canvas = document.createElement('canvas')
-      const scale = Math.min(1, 920 / Math.max(image.width, image.height))
-      canvas.width = image.width * scale
-      canvas.height = image.height * scale
-      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
-      setPhoto(canvas.toDataURL('image/webp', 0.8))
-      image.close()
+      try {
+        const canvas = document.createElement('canvas')
+        const scale = Math.min(1, 920 / Math.max(image.width, image.height))
+        canvas.width = image.width * scale
+        canvas.height = image.height * scale
+        if (Math.min(canvas.width, canvas.height) < 32) throw Error('Foto terlalu kecil.')
+        const ctx = canvas.getContext('2d', { alpha: false })
+        ctx.fillStyle = 'white'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+        const photo = canvas.toDataURL('image/webp', 0.8)
+        if (!photo.startsWith('data:image/webp;') || photo.length >= 900000)
+          throw Error('Foto terlalu besar atau browser belum mendukung WebP.')
+        setPhoto(photo)
+      } finally {
+        image.close()
+      }
     })
   }
   const submit = (e) => {
     e.preventDefault()
     const values = Object.fromEntries(new FormData(e.currentTarget))
     run(async () => {
-      await api('product', { ...values, id: product?.id, price: Number(values.price), photo })
+      await api('product', {
+        ...values,
+        id: product?.id,
+        price: Number(values.price),
+        photo: photo === product?.photo ? undefined : photo,
+      })
       await after(service ? 'Layanan disimpan' : 'Menu disimpan')
     })
   }

@@ -118,7 +118,13 @@ export function limiter() {
       bucket = { count: 0, end: now + period }
       buckets.set(key, bucket)
     }
-    check(++bucket.count <= max, 'Terlalu banyak percobaan. Coba lagi nanti.', 429)
+    if (++bucket.count > max) {
+      const retryAfter = Math.ceil((bucket.end - now) / 1000)
+      throw Object.assign(
+        new Error('Terlalu banyak percobaan. Coba lagi dalam ' + retryAfter + ' detik.'),
+        { status: 429, retryAfter },
+      )
+    }
   }
 }
 export async function authenticate({ b, db, limit, ip, buyer }) {
@@ -158,7 +164,7 @@ export async function authenticate({ b, db, limit, ip, buyer }) {
   return id
 }
 
-export async function chat({ db, scope, buyer, route, b, query, limit, ip }) {
+export async function chat({ db, scope, buyer, route, b, query, limit, ip, touch }) {
   const read = route === 'GET /api/chat'
   const side = read ? query.get('side') : b.side
   const orderId = str(read ? query.get('order') : b.order, 64, true)
@@ -173,15 +179,22 @@ export async function chat({ db, scope, buyer, route, b, query, limit, ip }) {
     403,
   )
   if (read) {
-    return db.all('SELECT id,side,body,created FROM messages WHERE orderId=? ORDER BY id', orderId)
+    const after = num(Number(query.get('after')), 0, Number.MAX_SAFE_INTEGER)
+    const messages = await db.all(
+      'SELECT id,side,body,created FROM messages WHERE orderId=? AND id>? ORDER BY id',
+      orderId,
+      after,
+    )
+    return query.has('after') ? { messages, status: row.status } : messages
   }
   if (b.seen) {
-    await db.run(
-      'UPDATE messages SET seen=1 WHERE orderId=? AND side<>? AND id<=?',
+    const changed = await db.run(
+      'UPDATE messages SET seen=1 WHERE orderId=? AND side<>? AND id<=? AND seen=0',
       orderId,
       side,
-      num(b.seen, 1),
+      num(b.seen, 1, Number.MAX_SAFE_INTEGER),
     )
+    if (changed) touch(side === 'buyer' ? { customer: row.customer } : { scope: row.scope })
     return { ok: true }
   }
   limit('chat:' + ip, 45)
@@ -198,5 +211,6 @@ export async function chat({ db, scope, buyer, route, b, query, limit, ip }) {
     str(b.body, 800, true),
     Date.now(),
   )
+  touch(side === 'buyer' ? { scope: row.scope } : { customer: row.customer })
   return { ok: true }
 }

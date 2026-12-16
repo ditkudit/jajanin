@@ -31,18 +31,45 @@ export async function api(path, body) {
       : {},
   )
   const response = await res.json()
-  if (!res.ok) throw new Error(response.error)
+  if (!res.ok) throw Object.assign(new Error(response.error), { status: res.status })
   if (body && (path === 'access' || path === 'buyer')) {
     // Notify other tabs without copying tokens or personal data to browser storage.
     localStorage.setItem('sessionChanged', String(Date.now()))
   }
   return response
 }
+// User actions may supersede a poll, but a slow poll must never overwrite them.
+export function useRefresh(path, apply) {
+  const request = useRef(0)
+  const pending = useRef(false)
+  const revision = useRef('')
+  return async function refresh(background = false) {
+    if (background && (pending.current || document.visibilityState !== 'visible')) return
+    const id = ++request.current
+    pending.current = true
+    try {
+      const data = await api(path + (background && revision.current ? '?since=' + revision.current : ''))
+      if (request.current === id && !data.unchanged) {
+        revision.current = data.revision
+        apply(data)
+      }
+    } finally {
+      if (request.current === id) pending.current = false
+    }
+  }
+}
+export function formKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+    n.toString(16).padStart(2, '0'),
+  ).join('')
+}
 export function useAction() {
+  const pending = useRef(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function run(action) {
-    if (busy) return
+    if (pending.current) return
+    pending.current = true
     setError('')
     setBusy(true)
     try {
@@ -50,6 +77,7 @@ export function useAction() {
     } catch (e) {
       setError(e.message)
     } finally {
+      pending.current = false
       setBusy(false)
     }
   }
@@ -122,6 +150,7 @@ export function Empty({ title, text, children, Icon = ShoppingBag }) {
 export const ItemImg = ({ p }) => (
   <img
     className={'foodImg' + (!p.photo ? ' blankPhoto' : '')}
+    loading={p.photo?.startsWith('/api/photo?') ? 'lazy' : undefined}
     src={p.photo || '/icons/bento_box.webp'}
     alt={p.name}
   />

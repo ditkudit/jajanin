@@ -43,6 +43,8 @@ import {
   icons,
   Modal,
   useAction,
+  useRefresh,
+  formKey,
   Quantities,
   pick,
   Chat,
@@ -51,6 +53,7 @@ import {
 } from './common'
 import {
   cancelReasons,
+  orderBlock,
   validCancelDetail,
   categories,
   services,
@@ -116,23 +119,17 @@ function App() {
     setMessage(text)
     timer.current = setTimeout(() => setMessage(''), 3200)
   }
-  const request = useRef(0)
-  const refresh = async () => {
-    const id = ++request.current
-    const v = await api('state')
-    if (id === request.current) {
-      setData(v)
-      setFailed(false)
-    }
-    return v
-  }
+  const refresh = useRefresh('state', (next) => {
+    setData(next)
+    setFailed(false)
+  })
   useEffect(() => {
     refresh().catch(() => setFailed(true))
     return watchSession()
   }, [])
   useEffect(() => {
     const id = setInterval(() => {
-      if (document.visibilityState === 'visible' && !modal) refresh().catch(() => {})
+      if (!modal) refresh(true).catch(() => {})
     }, 15000)
     return () => clearInterval(id)
   }, [modal])
@@ -666,11 +663,21 @@ function App() {
       {modal?.type === 'order' && (
         <Shop
           {...{ data, cart, setCart, modal, close, refresh }}
-          done={async (paymentId) => {
+          seeOrders={() => {
+            go('/pesanan')
+            refresh().catch(() => {})
+          }}
+          done={async (paymentId, replayed) => {
             setCart(null)
             go('/pesanan')
-            if (paymentId) show({ type: 'payment', id: paymentId })
-            notify(modal.shop.example ? 'Simulasi selesai' : 'Pesanan masuk ke lapak')
+            if (paymentId && !replayed) show({ type: 'payment', id: paymentId })
+            notify(
+              replayed
+                ? 'Pesanan sudah tercatat. Cek statusnya di sini.'
+                : modal.shop.example
+                  ? 'Simulasi selesai'
+                  : 'Pesanan masuk ke lapak',
+            )
             await refresh()
           }}
         />
@@ -810,7 +817,7 @@ function Filter({ filters, local, apply, close }) {
   )
 }
 
-function Shop({ data, modal, cart, setCart, close, done, refresh }) {
+function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
   const { shop } = modal
   const [qty, set] = useState(modal.qty)
   const [review, setReview] = useState(false)
@@ -831,8 +838,44 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
     else if (!other) setCart(null)
     close()
   }
+  const active = data.orders.filter(
+    (o) => ['Baru', 'Diproses'].includes(o.status) && !getShop(data, o.shop)?.example,
+  )
+  const blocked = !shop.example && orderBlock(active, shop.id)
+  const here = active.filter((o) => o.shop === shop.id)
+  const notice = blocked && (
+    <div className="activeNotice stack" role="status">
+      <div>
+        <b>{blocked}</b>
+        {(here.length ? here : active).map((o) => (
+          <p key={o.id}>
+            {getShop(data, o.shop)?.name} · #{o.id.slice(0, 6).toUpperCase()} · {o.status}
+          </p>
+        ))}
+      </div>
+      <p>
+        {here.length
+          ? 'Tunggu sampai pesanan di sini selesai atau dibatalkan.'
+          : 'Tunggu sampai salah satu pesanan selesai atau dibatalkan.'}
+      </p>
+      <button className="primary" onClick={seeOrders}>
+        Lihat pesanan aktif <ArrowRight size={17} />
+      </button>
+    </div>
+  )
+  if (notice && review)
+    return (
+      <Modal title={shop.name} close={close}>
+        {notice}
+      </Modal>
+    )
   if (confirming && data.buyer)
-    return <ConfirmOrder {...{ shop, items, note, done, checkout }} back={() => setConfirming(false)} />
+    return (
+      <ConfirmOrder
+        {...{ shop, items, note, done, checkout, refresh }}
+        back={() => setConfirming(false)}
+      />
+    )
   if (paying && data.buyer)
     return (
       <Checkout
@@ -907,18 +950,21 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
         </div>
       ) : (
         <>
+          {notice}
           <p className="hint top">{shop.kind === 'Jasa' ? 'Daftar layanan' : 'Daftar menu'}</p>
           <Quantities {...{ products, qty }} setQty={set} />
-          {other && (
+          {other && !blocked && (
             <p className="notice">Melanjutkan pesanan akan mengganti keranjang dari lapak sebelumnya.</p>
           )}
           <div className="row actions">
             <button className="secondary" onClick={save}>
-              {items.length ? 'Simpan' : 'Tutup'}
+              {items.length ? (blocked ? 'Simpan di keranjang' : 'Simpan') : 'Tutup'}
             </button>
-            <button className="primary grow" disabled={!items.length} onClick={() => setReview(true)}>
-              Pesan · {price(total(items))}
-            </button>
+            {!blocked && (
+              <button className="primary grow" disabled={!items.length} onClick={() => setReview(true)}>
+                Pesan · {price(total(items))}
+              </button>
+            )}
           </div>
         </>
       )}
@@ -926,14 +972,16 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
   )
 }
 
-function ConfirmOrder({ shop, items, note, back, done, checkout }) {
+function ConfirmOrder({ shop, items, note, back, done, checkout, refresh }) {
+  const [requestId] = useState(formKey)
   const { busy, run, error } = useAction()
   const count = items.reduce((n, item) => n + item.qty, 0)
   function confirm(event) {
     if (event.detail > 1 || busy) return
     run(async () => {
       const { method, fulfillment, fix, address } = checkout
-      const { id } = await api('buy', {
+      const { id, replayed } = await api('buy', {
+        requestId: shop.example ? requestId : undefined,
         shop: shop.id,
         items,
         note,
@@ -942,8 +990,11 @@ function ConfirmOrder({ shop, items, note, back, done, checkout }) {
         fulfillment,
         ticket: fix?.ticket,
         address: fulfillment === 'delivery' ? address : undefined,
+      }).catch(async (err) => {
+        if (err.status === 409) await refresh().catch(() => {})
+        throw err
       })
-      await done(!shop.example && method !== 'COD' ? id : null)
+      await done(!shop.example && method !== 'COD' ? id : null, replayed)
     })
   }
   return (

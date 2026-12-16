@@ -297,6 +297,20 @@
 .pointReadout b {
   font-size: 14px;
 }
+.loginTop a {
+  min-height: 36px;
+}
+.pointPicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pointPicker button {
+  width: 36px;
+  height: 36px;
+  background: white;
+  border-radius: 50%;
+}
 @keyframes growBar {
   from {
     transform: scaleY(0);
@@ -532,6 +546,15 @@
   .pointReadout {
     display: grid;
     grid-template-columns: 1fr 1fr;
+  }
+  .pointPicker,
+  .pointReadout b {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+  .pointReadout > b:nth-child(2) {
+    text-align: center;
+    font-size: 16px;
   }
   .pointReadout > *:nth-child(even) {
     text-align: right;

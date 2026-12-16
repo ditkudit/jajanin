@@ -1,12 +1,28 @@
-import { gateStatus, locationChecks, settings, payment, summaryFields, orderJoin } from './checkout.js'
+import {
+  image,
+  submission,
+  gateStatus,
+  locationChecks,
+  settings,
+  payment,
+  summaryFields,
+  orderJoin,
+} from './checkout.js'
 import { check, str, num, profile, publicShop, authenticate, limiter, chat } from './market.js'
 import { openStore } from './database.js'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
-import { randomBytes, randomUUID, randomInt } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, randomInt } from 'node:crypto'
 import { seed } from './seed.js'
 import { signed, ingest } from './webhook.js'
-import { cancelReasons, validCancelDetail, categories, services, pagePath } from '../src/domain.js'
+import {
+  cancelReasons,
+  validCancelDetail,
+  categories,
+  services,
+  pagePath,
+  orderBlock,
+} from '../src/domain.js'
 
 const day = 86400000
 const types = {
@@ -19,6 +35,9 @@ const types = {
   '.webp': 'image/webp',
   '.txt': 'text/plain; charset=utf-8',
 }
+// Keep demo paths, but never load every uploaded photo into the catalog JSON.
+const catalogFields =
+  "id,shop,name,category,price,available,base,keywords,description,unit,duration,CASE WHEN substr(photo,1,5)='data:' THEN 'uploaded' ELSE photo END AS photo"
 const parseOrder = (o) => ({ ...o, items: JSON.parse(o.items) })
 const token = () => randomBytes(32).toString('hex')
 
@@ -30,12 +49,37 @@ async function checkCancellations(db, buyer, shop, now) {
     now - 75 * 60000,
   )
   if (recent.length < 3 || recent[0].created - recent[2].created > 3600000) return
-  const minutes = Math.ceil((recent[0].created + 15 * 60000 - now) / 60000)
-  check(
-    minutes <= 0,
-    `Kamu membatalkan 3 pesanan di lapak ini dalam satu jam. Coba lagi dalam ${minutes} menit.`,
-    429,
-  )
+  const retryAfter = Math.ceil((recent[0].created + 15 * 60000 - now) / 1000)
+  if (retryAfter > 0) {
+    const message = `Kamu membatalkan 3 pesanan di lapak ini dalam satu jam. Coba lagi dalam ${Math.ceil(retryAfter / 60)} menit.`
+    throw Object.assign(new Error(message), { status: 429, retryAfter })
+  }
+}
+
+// One process serves the app. A restart, eviction or time window invalidates old
+// revisions. Never reuse a response across accounts, roles or endpoints.
+function revisions() {
+  const versions = new Map()
+  let epoch = token()
+  return {
+    read(route, identity, keys, now) {
+      const parts = [
+        epoch,
+        route,
+        identity,
+        Math.floor(now / 300000),
+        ...keys.map((k) => versions.get(k)),
+      ]
+      return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
+    },
+    commit(keys) {
+      if (versions.size + keys.size > 20000) {
+        versions.clear()
+        epoch = token()
+      }
+      for (const key of keys) versions.set(key, (versions.get(key) || 0) + 1)
+    },
+  }
 }
 
 export async function openApp(file, env = process.env, schema) {
@@ -47,9 +91,15 @@ export async function openApp(file, env = process.env, schema) {
     await database.close()
     throw err
   }
-  const productsFor = async (db, shop) =>
-    (await db.all('SELECT * FROM products WHERE shop=?', shop)).map((p) => ({
-      ...p,
+  const versions = revisions()
+  const withPhoto = (p) => {
+    if (p.photo !== 'uploaded') return p
+    const version = versions.read('photo', p.id, ['shop:' + p.shop], 0).slice(0, 16)
+    return { ...p, photo: '/api/photo?id=' + encodeURIComponent(p.id) + '&v=' + version }
+  }
+  const productsFor = async (db, shop, fields = catalogFields) =>
+    (await db.all('SELECT ' + fields + ' FROM products WHERE shop=?', shop)).map((p) => ({
+      ...withPhoto(p),
       aliases: p.keywords.split(','),
     }))
   const scopeFor = (store, sid) => (store.example ? store.id + '@' + sid : store.id)
@@ -57,11 +107,11 @@ export async function openApp(file, env = process.env, schema) {
   const gps = locationChecks()
   let cleanup = 0
   async function handle(req, res) {
-    const send = (value, code = 200, type = 'application/json') => {
+    const send = (value, code = 200, type = 'application/json', cache = 'no-store') => {
       res.writeHead(code, {
         'Content-Type': type,
         'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': 'no-store',
+        'Cache-Control': cache,
         'Referrer-Policy': 'no-referrer',
         'X-Frame-Options': 'DENY',
         'Permissions-Policy': 'geolocation=(self), microphone=(), camera=()',
@@ -91,23 +141,30 @@ export async function openApp(file, env = process.env, schema) {
       const ip =
         (env.SECURE_COOKIE === '1' && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) ||
         req.socket.remoteAddress
-      if (pathname !== '/api/meta') limit('api:' + ip, 360)
+      const get = req.method === 'GET'
+      if (pathname === '/api/meta') limit('meta:' + ip, 180)
+      else limit('api:' + ip, 360)
+      const large = ['/api/product', '/api/payment', '/api/payment-settings'].includes(pathname)
+      if (!get && large) limit('upload:' + ip, 40)
+      if (
+        get &&
+        ['/api/state', '/api/mitra', '/api/dashboard', '/api/payment', '/api/payment-settings'].includes(
+          pathname,
+        )
+      )
+        limit('read:' + ip, 120)
       const chunks = []
       let size = 0
       for await (const chunk of req) {
         size += chunk.length
         check(
-          size <
-            (['/api/product', '/api/meta', '/api/payment', '/api/payment-settings'].includes(pathname)
-              ? 1500000
-              : 64000),
+          size < (!get && (large || pathname === '/api/meta') ? 1500000 : 64000),
           'Ukuran data terlalu besar.',
           413,
         )
         chunks.push(chunk)
       }
       const raw = Buffer.concat(chunks)
-      const get = req.method === 'GET'
       if (pathname === '/api/meta') {
         if (get) {
           check(
@@ -124,9 +181,10 @@ export async function openApp(file, env = process.env, schema) {
           'Tanda tangan tidak cocok',
           403,
         )
-        await database.transaction((db) =>
-          ingest(db, JSON.parse(raw), accounts, (shop) => productsFor(db, shop)),
+        const shops = await database.transaction((db) =>
+          ingest(db, JSON.parse(raw), accounts, (shop) => productsFor(db, shop, 'id,name,keywords')),
         )
+        versions.commit(new Set([...shops].map((shop) => 'dash:' + shop)))
         return send({ ok: true })
       }
       check(
@@ -145,6 +203,11 @@ export async function openApp(file, env = process.env, schema) {
         await database.transaction((db) => db.one('SELECT 1 FROM shops LIMIT 1'))
         return send({ ok: true, database: database.driver })
       }
+      const changes = new Set()
+      const touch = ({ scope, customer }) => {
+        if (scope) changes.add('dash:' + scope)
+        if (customer) changes.add('buyer:' + customer)
+      }
       let cookie
       const result = await database.transaction(async (db) => {
         const { run, one, all } = db
@@ -162,7 +225,7 @@ export async function openApp(file, env = process.env, schema) {
             sid,
             now,
           ))
-        const guest = session ? session.guest || sid : token()
+        const guest = session ? session.guest || sid : null
         async function renew(role, id) {
           const next = token()
           if (session)
@@ -176,7 +239,7 @@ export async function openApp(file, env = process.env, schema) {
             next,
             role === 'owner' ? id : null,
             role === 'buyer' ? id : null,
-            session ? token() : guest,
+            token(),
             now + 30 * day,
           )
           cookie =
@@ -209,15 +272,39 @@ export async function openApp(file, env = process.env, schema) {
           session?.owner &&
           (await shopById(
             session.owner,
-            ['/api/product', '/api/profile', '/api/payment-settings'].includes(pathname),
+            ['/api/product', '/api/profile', '/api/payment-settings', '/api/record'].includes(
+              pathname,
+            ) && !get,
           ))
         const scope = owner && scopeFor(owner, visitor)
+        if (route === 'GET /api/photo') {
+          const product = await one(
+            'SELECT p.photo,p.available FROM products p JOIN shops s ON s.id=p.shop WHERE p.id=? AND s.example=0 AND (p.available=1 OR p.shop=?)',
+            str(searchParams.get('id'), 64, true),
+            owner?.id || null,
+          )
+          check(product?.photo?.startsWith('data:image/webp;base64,'), 'Foto tidak tersedia.', 404)
+          return product
+        }
+        let revision
+        if (
+          route === 'GET /api/state' ||
+          (owner && ['GET /api/mitra', 'GET /api/dashboard'].includes(route))
+        ) {
+          const keys =
+            pathname === '/api/dashboard'
+              ? ['dash:' + scope]
+              : pathname === '/api/mitra'
+                ? ['shop:' + owner.id, 'sales:' + scope]
+                : ['catalog', 'buyer:' + buyer?.id]
+          revision = versions.read(route, session ? sid : '', keys, now)
+          if (searchParams.get('since') === revision) return { unchanged: true }
+        }
         if (route === 'POST /api/location') return gps.locate({ db, b, buyer, sid, shopById, limit })
         if (pathname === '/api/payment-settings') return settings({ db, owner, b, limit, ip, route })
         if (pathname === '/api/payment')
-          return payment({ db, b, route, searchParams, buyer, scope, limit })
+          return payment({ db, b, route, searchParams, buyer, scope, limit, touch })
         if (route === 'GET /api/mitra') {
-          if (!session) await renew()
           if (!owner) {
             const shops =
               buyer || env.DEMO === '0'
@@ -237,14 +324,14 @@ export async function openApp(file, env = process.env, schema) {
           const products = (await productsFor(db, owner.id))
             .map((p) => ({ ...p, sold: p.base + (sold.get(p.id) || 0) }))
             .sort((a, b) => b.sold - a.sold)
-          return { owner, products }
+          return { revision, owner, products }
         }
         if (route === 'GET /api/state') {
-          if (!session) await renew()
           const shops = await all(
             'SELECT ' + publicShop + ' FROM shops WHERE example=0 OR ?=1',
             env.DEMO === '0' ? 0 : 1,
           )
+          const visibleShops = new Set(shops.map((s) => s.id))
           const sales = {}
           for (const row of await all(
             'SELECT items FROM orders WHERE finished>=? AND (scope=shop OR scope=shop||?)',
@@ -253,10 +340,10 @@ export async function openApp(file, env = process.env, schema) {
           )) {
             for (const { id, qty } of JSON.parse(row.items)) sales[id] = (sales[id] || 0) + qty
           }
-          const products = (await all('SELECT * FROM products WHERE available=1'))
-            .filter((p) => shops.some((s) => s.id === p.shop))
+          const products = (await all('SELECT ' + catalogFields + ' FROM products WHERE available=1'))
+            .filter((p) => visibleShops.has(p.shop))
             .map(({ base, keywords, ...p }) => ({
-              ...p,
+              ...withPhoto(p),
               aliases: keywords.split(','),
               sold: base + (sales[p.id] || 0),
             }))
@@ -268,17 +355,18 @@ export async function openApp(file, env = process.env, schema) {
                   "SELECT id,shop,items,created,status,note,(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,(SELECT code FROM confirmations WHERE orderId=orders.id) AS code,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='seller' AND seen=0) AS unread," +
                     summaryFields +
                     orderJoin +
-                    'WHERE customer=? ORDER BY created DESC',
+                    "WHERE customer=? ORDER BY CASE WHEN status IN ('Baru','Diproses') THEN 0 ELSE 1 END,created DESC",
                   buyer.id,
                 )
               ).map(parseOrder)
             : []
-          return { shops, products, orders, owner: owner || null, buyer }
+          return { revision, shops, products, orders, owner: owner || null, buyer }
         }
         if (route === 'POST /api/buyer') {
           check(!session?.owner, 'Keluar dari lapak sebelum masuk sebagai pembeli.', 403)
           check(!buyer || b.mode === 'logout', 'Keluar dari akun pembeli terlebih dahulu.', 409)
           const id = b.mode === 'logout' ? null : await authenticate({ b, db, limit, ip, buyer: true })
+          if (!id && !session) return { ok: true }
           await renew('buyer', id)
           return { ok: true }
         }
@@ -287,10 +375,13 @@ export async function openApp(file, env = process.env, schema) {
           check(!owner || b.mode === 'logout', 'Keluar dari lapak terlebih dahulu.', 409)
           let id = null
           if (b.mode === 'demo') {
+            limit('demo:' + ip, 12)
             const store = await shopById(b.id)
             check(store?.example, 'Lapak contoh tidak tersedia.')
             id = store.id
           } else if (b.mode !== 'logout') id = await authenticate({ b, db, limit, ip, buyer: false })
+          if (!id && !session) return { ok: true }
+          if (b.mode === 'register') changes.add('catalog')
           await renew('owner', id)
           return { ok: true }
         }
@@ -309,7 +400,12 @@ export async function openApp(file, env = process.env, schema) {
           return { ...parseOrder(details), shop }
         }
         if (pathname === '/api/chat')
-          return chat({ db, scope, buyer, route, b, query: searchParams, limit, ip })
+          return chat({ db, scope, buyer, route, b, query: searchParams, limit, ip, touch })
+        if (owner && !get && ['/api/profile', '/api/product'].includes(pathname)) {
+          limit('catalog:' + owner.id, 30)
+          changes.add('catalog')
+          changes.add('shop:' + owner.id)
+        }
         if (route === 'POST /api/profile') {
           check(owner && !owner.example, 'Masuk dengan akun pemilik lapak.', 403)
           check(
@@ -341,6 +437,7 @@ export async function openApp(file, env = process.env, schema) {
             'Status pesanan sudah berubah. Cek Pesanan saya atau hubungi lapak.',
             409,
           )
+          touch(await one('SELECT scope,customer FROM orders WHERE id=?', id))
           await gateStatus(db, id, 'Batal')
           await run(
             'INSERT INTO buyer_cancellations(orderId,reason,created) VALUES(?,?,?)',
@@ -370,6 +467,7 @@ export async function openApp(file, env = process.env, schema) {
             await all('SELECT * FROM inbox WHERE shop=? AND archived=0 ORDER BY created DESC', owner.id)
           ).map((m) => ({ ...m, parsed: JSON.parse(m.parsed) }))
           return {
+            revision,
             orders,
             recipes,
             inbox,
@@ -384,8 +482,6 @@ export async function openApp(file, env = process.env, schema) {
           if (placing) {
             check(buyer, 'Masuk sebagai pembeli untuk memesan.', 401)
             check(b.confirmed === true, 'Konfirmasi pesanan dulu. Muat ulang halaman bila diperlukan.')
-            limit('buy:' + buyer.id, 8, 600000)
-            limit('orders:' + ip, 32, 600000)
           }
           const store = placing ? await shopById(b.shop, true) : owner
           check(store, 'Lapak tidak ditemukan.')
@@ -399,6 +495,12 @@ export async function openApp(file, env = process.env, schema) {
           )
           check(b.items.every((i) => i && typeof i === 'object'))
 
+          const attempt = await submission(db, sid, placing, store, b)
+          if (attempt?.id) return { id: attempt.id, replayed: true }
+          if (placing) {
+            limit('buy:' + buyer.id, 8, 600000)
+            limit('orders:' + ip, 32, 600000)
+          } else limit('record:' + scope, 40)
           const ids = b.items.map((item) => str(item.id, 64, true))
           check(new Set(ids).size === ids.length)
           const rows = await db.all(
@@ -423,26 +525,16 @@ export async function openApp(file, env = process.env, schema) {
           if (placing && !simulated) {
             await checkCancellations(db, buyer.id, store.id, now)
             const active = await all(
-              "SELECT shop,items,created FROM orders WHERE customer=? AND scope=shop AND status IN ('Baru','Diproses')",
+              "SELECT shop FROM orders WHERE customer=? AND scope=shop AND status IN ('Baru','Diproses')",
               buyer.id,
             )
-            check(active.length < 5, 'Selesaikan pesanan aktif dulu.', 429)
+            const blocked = orderBlock(active, store.id)
+            check(!blocked, blocked + '. Periksa Pesanan saya.', 409)
             confirm = !(await one(
               "SELECT id FROM orders WHERE customer=? AND shop=? AND status='Selesai'",
               buyer.id,
               store.id,
             ))
-            const comparable = (xs) => JSON.stringify(xs.map((i) => [i.id, i.qty]).sort())
-            check(
-              !active.some(
-                (o) =>
-                  o.shop === store.id &&
-                  (confirm ||
-                    (now - o.created < 120000 && comparable(JSON.parse(o.items)) === comparable(items))),
-              ),
-              'Pesanan masih aktif. Cek Pesanan sebelum memesan lagi.',
-              409,
-            )
           }
           const id = randomUUID()
           if (!placing && b.ref) {
@@ -474,6 +566,14 @@ export async function openApp(file, env = process.env, schema) {
             simulated ? now : null,
           )
           if (placing && !simulated) await gps.order({ db, buyer, sid, store, b, id })
+          if (attempt)
+            await run(
+              'INSERT INTO order_submissions(request_key,fingerprint,orderId) VALUES(?,?,?)',
+              attempt.key,
+              attempt.fingerprint,
+              id,
+            )
+          touch({ scope: target, customer: buyer?.id })
           if (confirm)
             await run(
               'INSERT INTO confirmations(orderId,code) VALUES(?,?)',
@@ -483,6 +583,7 @@ export async function openApp(file, env = process.env, schema) {
           return { id }
         }
         if (route === 'POST /api/dismiss') {
+          touch({ scope })
           await run(
             'UPDATE inbox SET archived=1,body=?,parsed=?,sender=? WHERE shop=? AND ref=?',
             '',
@@ -496,12 +597,13 @@ export async function openApp(file, env = process.env, schema) {
         if (route === 'POST /api/status') {
           const id = str(b.id, 64)
           const order = await one(
-            'SELECT status FROM orders WHERE id=? AND scope=?' + db.lock,
+            'SELECT scope,customer,status FROM orders WHERE id=? AND scope=?' + db.lock,
             id,
             scope,
           )
           const next = { Baru: ['Diproses', 'Batal'], Diproses: ['Selesai', 'Batal'] }
           check(next[order?.status]?.includes(b.status), 'Status pesanan sudah berubah.')
+          touch(order)
           await gateStatus(db, id, b.status, b.received)
           if (await one('SELECT 1 FROM confirmations WHERE orderId=?', id)) {
             if (b.status === 'Diproses') {
@@ -518,6 +620,8 @@ export async function openApp(file, env = process.env, schema) {
             await run('DELETE FROM confirmations WHERE orderId=?', id)
           }
           if (b.status === 'Selesai') {
+            changes.add('sales:' + scope)
+            if (!owner.example) changes.add('catalog')
             const { name, address, area, city, province, phone, example } = owner
             await run(
               'INSERT INTO receipt_shops(orderId,snapshot) VALUES(?,?)',
@@ -534,6 +638,8 @@ export async function openApp(file, env = process.env, schema) {
           return { ok: true }
         }
         if (route === 'POST /api/recipe') {
+          limit('recipe:' + scope, 20)
+          touch({ scope })
           check(Array.isArray(b.ingredients) && b.ingredients.length > 0 && b.ingredients.length <= 100)
           const recipe = {
             name: str(b.name, 80, true),
@@ -567,27 +673,17 @@ export async function openApp(file, env = process.env, schema) {
         if (route === 'POST /api/product') {
           check(!owner.example, 'Daftarkan lapak sendiri untuk mengelola menu.')
           if (b.toggle) {
-            await run(
-              'UPDATE products SET available=1-available WHERE id=? AND shop=?',
-              str(b.id, 64),
-              owner.id,
+            check(
+              await run(
+                'UPDATE products SET available=1-available WHERE id=? AND shop=?',
+                str(b.id, 64),
+                owner.id,
+              ),
+              'Produk tidak ditemukan.',
+              404,
             )
           } else {
-            const photo = str(b.photo || '', 1000000)
-            check(
-              !photo || /^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(photo),
-              'Foto tidak valid.',
-            )
-            if (photo) {
-              const image = Buffer.from(photo.slice(23), 'base64')
-              check(
-                image.length > 20 &&
-                  image.toString('ascii', 0, 4) === 'RIFF' &&
-                  image.toString('ascii', 8, 12) === 'WEBP' &&
-                  image.readUInt32LE(4) === image.length - 8,
-                'Berkas WebP tidak valid.',
-              )
-            }
+            const photo = b.id && b.photo === undefined ? null : b.photo ? image(b.photo) : ''
             check((owner.kind === 'Jasa' ? services : categories).includes(b.category))
             const name = str(b.name, 72, true)
             check(
@@ -612,7 +708,7 @@ export async function openApp(file, env = process.env, schema) {
             if (b.id)
               check(
                 await run(
-                  'UPDATE products SET name=?,category=?,price=?,photo=?,keywords=?,description=?,unit=?,duration=? WHERE id=? AND shop=?',
+                  'UPDATE products SET name=?,category=?,price=?,photo=COALESCE(?,photo),keywords=?,description=?,unit=?,duration=? WHERE id=? AND shop=?',
                   ...values,
                   str(b.id, 64),
                   owner.id,
@@ -630,10 +726,20 @@ export async function openApp(file, env = process.env, schema) {
         }
         check(false, 'Tidak ditemukan.', 404)
       })
+      if (get && pathname === '/api/photo') {
+        return send(
+          Buffer.from(result.photo.slice(23), 'base64'),
+          200,
+          'image/webp',
+          result.available ? 'private, max-age=300' : 'no-store',
+        )
+      }
+      versions.commit(changes)
       if (cookie) res.setHeader('Set-Cookie', cookie)
       return send(result)
     } catch (e) {
       const status = e.status || (e instanceof SyntaxError ? 400 : 500)
+      if (status === 429) res.setHeader('Retry-After', String(e.retryAfter || 60))
       if (status === 500) console.error('Gagal memproses permintaan', e.code || e.name)
       send({ error: e.status ? e.message : 'Permintaan gagal diproses. Silakan coba lagi.' }, status)
     }

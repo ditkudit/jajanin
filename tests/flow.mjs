@@ -43,6 +43,95 @@ async function checkTheme(accent) {
 const shot = async (name) => {
   await p.waitForTimeout(800)
   await p.screenshot({ path: '.work/' + name + '.png' })
+  if (name !== 'failed') {
+    const fits = await p.evaluate(() => {
+      const root = document.querySelector('dialog[open]') || document.documentElement
+      return root.scrollWidth <= root.clientWidth + 1
+    })
+    assert.ok(fits, 'Tampilan melebar pada ' + name)
+  }
+}
+async function checkComposer() {
+  const size = p.viewportSize()
+  await p.setViewportSize({ width: 568, height: 320 })
+  await p.locator('.compose').waitFor()
+  const usable = await p.locator('.compose button').evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return (
+      r.bottom <= innerHeight &&
+      r.right <= innerWidth &&
+      el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    )
+  })
+  assert.ok(usable, 'Tombol kirim chat tertutup')
+  await p.setViewportSize(size)
+}
+async function checkShopLimit() {
+  const seller = await browser.newContext()
+  const post = async (path, data) => {
+    const response = await seller.request.post(url + '/api/' + path, { data })
+    assert.ok(response.ok(), path + ' ' + response.status())
+    return response.json()
+  }
+  const originalSize = p.viewportSize()
+  try {
+    await p.setViewportSize({ width: 320, height: 640 })
+    for (const name of ['Kopi', 'Roti']) {
+      await post('access', {
+        mode: 'register',
+        username: name.toLowerCase(),
+        name: 'Kedai ' + name,
+        password: 'contoh123456',
+        phone: '081234000000',
+        kind: 'Makanan',
+        province: 'Bali',
+        city: 'Denpasar',
+        address: 'Jalan Uji',
+        area: 'Sanur',
+        lat: -8.65,
+        lng: 115.2,
+      })
+      await post('product', { name, category: 'Camilan', price: 10000 })
+      await p.goto(url)
+      await click('Tambah ' + name)
+      await click('Pesan · Rp10.000')
+      await context.setGeolocation(testLocation)
+      await click('Lanjut ke pembayaran · Rp10.000')
+      await click('Buat pesanan · Rp10.000')
+      await click('Ya, pesan')
+      await p.locator('.order .Baru').first().waitFor()
+      if (name === 'Kopi') await post('access', { mode: 'logout' })
+    }
+    await p.reload()
+    await p.locator('.order .Baru').nth(1).waitFor()
+    await click('Jelajah')
+    await click('Tambah Nasi Cumi')
+    await p.getByText('Sudah ada pesanan aktif di dua lapak').waitFor()
+    await shot('two-active')
+    await click('Lihat pesanan aktif')
+    await p
+      .locator('.order')
+      .filter({ hasText: 'Kedai Roti' })
+      .getByRole('button', { name: 'Chat' })
+      .click()
+    const dashboard = await (await seller.request.get(url + '/api/dashboard')).json()
+    const id = dashboard.orders[0].id
+    await post('chat', { side: 'seller', order: id, body: 'L'.repeat(800) })
+    await post('status', { id, status: 'Batal' })
+    await p.getByText('Percakapan ditutup.').waitFor({ timeout: 12000 })
+    assert.equal(await p.locator('.bubble').count(), 1)
+    assert.equal(await p.locator('.compose').count(), 0)
+    await shot('closed-chat')
+    await click('Tutup')
+    await p.locator('.order .Baru').nth(1).waitFor({ state: 'hidden' })
+    await click('Jelajah')
+    await click('Tambah Nasi Cumi')
+    await p.getByRole('button', { name: 'Pesan · Rp35.000' }).waitFor()
+    await click('Tutup')
+  } finally {
+    await seller.close()
+    await p.setViewportSize(originalSize)
+  }
 }
 async function checkBrand(tagline) {
   const mark = p.locator('.brand .wordmark')
@@ -174,6 +263,14 @@ try {
   await click('Makanan')
   await p.waitForURL(url + '/makanan')
   await checkTheme('rgb(251, 87, 35)')
+  await fill('Cari di katalog', 'Geprek')
+  await click('Cari')
+  await click('Filter')
+  await fill('Harga maksimal (Rp)', '1')
+  await click('Terapkan')
+  await p.getByText('Belum ada yang cocok').waitFor()
+  await click('Reset pencarian')
+  assert.equal(await p.getByLabel('Cari di katalog').inputValue(), '')
   await click('Favorit Ayam Geprek Sambal Bawang')
   await click('Favorit')
   await p.waitForURL(url + '/favorit')
@@ -223,6 +320,11 @@ try {
   await shot('preview-year')
   await click('Harian')
   await p.setViewportSize({ width: 320, height: 760 })
+  await p.locator('.plotBars button').first().click()
+  await click('Titik berikutnya')
+  assert.equal(await p.locator('.plotBars button').nth(1).getAttribute('aria-pressed'), 'true')
+  await click('Titik sebelumnya')
+  assert.equal(await p.locator('.plotBars button').first().getAttribute('aria-pressed'), 'true')
   await p.locator('.salesPlot').evaluate((node) => node.scrollIntoView({ block: 'center' }))
   await shot('preview-mobile')
   assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth))
@@ -343,6 +445,13 @@ try {
   await p.locator('input[type=file]').setInputFiles('public/food/34.webp')
   await p.locator('img.preview').waitFor()
   await click('Simpan menu')
+  await click('Tandai habis')
+  await click('Aktifkan')
+  await p.getByRole('button', { name: 'Tandai habis' }).waitFor()
+  await click('Edit')
+  await fill('Satuan harga', 'porsi')
+  await click('Simpan menu')
+  await p.getByText(/Rp35.000 \/ porsi/).waitFor()
   await link('Buka Jajanin')
   await click('Tambah Nasi Cumi')
   assert.ok(
@@ -378,8 +487,20 @@ try {
   await p.getByRole('dialog').waitFor({ state: 'hidden' })
   await p.getByText('Warung Test', { exact: true }).first().waitFor()
   const code = (await p.locator('.confirmBox b').innerText()).match(/[0-9]{6}/)[0]
+  const before = sent.length
+  await click('Jelajah')
+  await click('Tambah Nasi Cumi')
+  await p.setViewportSize({ width: 320, height: 640 })
+  await p.getByText('Masih ada pesanan aktif di lapak ini').waitFor()
+  await shot('active-mobile')
+  assert.equal(await p.getByRole('button', { name: 'Pesan · Rp35.000' }).count(), 0)
+  await click('Lihat pesanan aktif')
+  await p.waitForURL(url + '/pesanan')
+  assert.equal(sent.length, before)
+  await p.setViewportSize({ width: 1280, height: 880 })
   await click('Chat')
   await fill('Tulis pesan', 'Bisa ambil jam dua?')
+  await checkComposer()
   await click('Kirim pesan')
   await p.locator('.bubble.self').waitFor()
   await click('Tutup')
@@ -399,6 +520,7 @@ try {
   await p.locator('.threadBtn').click()
   await p.getByText('Bisa ambil jam dua?').waitFor()
   await fill('Tulis pesan', 'Bisa, kak')
+  await checkComposer()
   await click('Kirim pesan')
   await p.locator('.bubble.self').waitFor()
   await p.setViewportSize({ width: 390, height: 790 })
@@ -468,6 +590,7 @@ try {
   assert.ok(await p.locator('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth))
   await submitCancel.click()
   await p.locator('.cancelReason').filter({ hasText: 'Waktu pengambilan berubah' }).waitFor()
+  await checkShopLimit()
   await link('Jajanin Mitra')
   await click('Keluar dari akun pembeli')
   await fill('Nama pengguna', 'test')
