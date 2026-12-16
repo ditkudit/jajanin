@@ -18,6 +18,14 @@ export function pagePath(pathname) {
   return Object.hasOwn(pages, path) ? path : null
 }
 
+// Only count online orders that still require action from the buyer or seller.
+export function orderBlock(active, shop) {
+  const shops = new Set(active.map((o) => o.shop))
+  if (shops.has(shop)) return 'Masih ada pesanan aktif di lapak ini'
+  if (shops.size >= 2) return 'Sudah ada pesanan aktif di dua lapak'
+  return null
+}
+
 export const services = ['Cuci sepatu', 'Bengkel', 'Kebersihan', 'Laundry', 'Elektronik', 'Lainnya']
 export const categories = ['Nasi', 'Mi & Bakso', 'Ayam', 'Camilan', 'Minuman', 'Manis', 'Lainnya']
 export const cancelReasons = [

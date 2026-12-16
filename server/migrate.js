@@ -15,6 +15,7 @@ const tables = [
   'buyer_cancellations',
   'shop_checkout',
   'order_checkout',
+  'order_submissions',
   'messages',
   'recipes',
   'inbox',

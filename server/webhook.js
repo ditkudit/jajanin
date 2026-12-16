@@ -8,23 +8,25 @@ export function signed(body, signature, secret) {
 }
 
 export async function ingest(db, payload, accounts, productsFor) {
+  const menus = new Map()
+  const changed = new Set()
   async function receive(account, channel, ref, text, sender, name = '') {
     const shop = accounts[account]
-    if (
-      !shop ||
-      !ref ||
-      !text?.trim() ||
-      !(await db.one('SELECT 1 FROM shops WHERE id=? AND example=0', shop))
-    )
-      return
-    const parsed = extract(text.slice(0, 4000), await productsFor(shop))
+    if (!shop || !ref || !text?.trim()) return
+    const key = channel + ':' + account + ':' + ref
+    if (await db.one('SELECT 1 FROM inbox WHERE ref=?', key)) return
+    if (!menus.has(shop)) {
+      if (!(await db.one('SELECT 1 FROM shops WHERE id=? AND example=0', shop))) return
+      menus.set(shop, await productsFor(shop))
+    }
+    const parsed = extract(text.slice(0, 4000), menus.get(shop))
     // Ignore unrelated conversations. Never confirm an incoming message as an order automatically.
     if (!parsed.items.length && !/\b(pesan|pesen|order|beli|bungkus|pesanan)\b/i.test(text)) return
     parsed.name ||= name
     if (channel === 'WhatsApp') parsed.phone ||= sender
-    await db.run(
+    const inserted = await db.run(
       'INSERT INTO inbox(ref,shop,channel,sender,body,parsed,created) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
-      channel + ':' + account + ':' + ref,
+      key,
       shop,
       channel,
       sender,
@@ -32,6 +34,7 @@ export async function ingest(db, payload, accounts, productsFor) {
       JSON.stringify(parsed),
       Date.now(),
     )
+    if (inserted) changed.add(shop)
   }
   for (const entry of payload.entry || []) {
     if (payload.object === 'whatsapp_business_account') {
@@ -57,4 +60,5 @@ export async function ingest(db, payload, accounts, productsFor) {
       }
     }
   }
+  return changed
 }
