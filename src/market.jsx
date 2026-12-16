@@ -1,3 +1,4 @@
+import { useConversation } from './chat'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   MapPin,
@@ -504,62 +505,32 @@ export function ThreadButton({ order, open }) {
     </button>
   )
 }
-export function Conversation({ order, side, partner, close }) {
-  const [messages, setMessages] = useState([])
+export function Conversation({ order, side, partner, close, channel }) {
   const [text, set] = useState('')
-  const [failed, setFailed] = useState(false)
   const { run, busy, error } = useAction()
-  const [status, setStatus] = useState(order.status)
+  const { messages, status, failed, peerTyping, typing, send } = useConversation(order, side, channel)
   const scroll = useRef(null)
-  const cursor = useRef(0)
-  const unread = useRef(0)
-  const pending = useRef(false)
-  const epoch = useRef(0)
-  const timer = useRef()
-  const data = { side, order: order.id }
-  async function load() {
-    const latest = ++epoch.current
-    pending.current = true
-    try {
-      const { messages: rows, status: current } = await api(
-        'chat?' + new URLSearchParams({ ...data, after: cursor.current }),
-      )
-      if (latest !== epoch.current) return
-      setStatus(current)
-      setFailed(false)
-      if (rows.length) {
-        setMessages((previous) => [...previous, ...rows])
-        cursor.current = rows.at(-1).id
-        if (rows.some((m) => m.side !== side)) unread.current = cursor.current
-      }
-      if (unread.current && document.visibilityState === 'visible') {
-        await api('chat', { ...data, seen: unread.current })
-        if (latest === epoch.current) unread.current = 0
-      }
-      if (!unread.current && ['Batal', 'Selesai'].includes(current)) clearInterval(timer.current)
-    } finally {
-      if (latest === epoch.current) pending.current = false
-    }
-  }
-  useEffect(() => {
-    const tick = () => {
-      if (!pending.current && document.visibilityState === 'visible') load().catch(() => setFailed(true))
-    }
-    tick()
-    timer.current = setInterval(tick, 4000)
-    return () => {
-      clearInterval(timer.current)
-      epoch.current++
-    }
-  }, [])
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
   }, [messages.length])
   return (
     <Modal title={'Chat · ' + partner} close={close}>
       <div className="conversation">
-        <div className="threadInfo">
-          #{order.id.slice(0, 6).toUpperCase()} · {order.items[0].name}
+        <div className="threadInfo" role="status">
+          {peerTyping ? (
+            <span className="typingHint">
+              Sedang mengetik
+              <span aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            </span>
+          ) : (
+            <>
+              #{order.id.slice(0, 6).toUpperCase()} · {order.items[0].name}
+            </>
+          )}
         </div>
         <div className="transcript" ref={scroll} role="log">
           {!messages.length && !failed && <p className="chatStart">Tanyakan detail pesanan di sini.</p>}
@@ -582,9 +553,9 @@ export function Conversation({ order, side, partner, close }) {
             onSubmit={(e) => {
               e.preventDefault()
               run(async () => {
-                await api('chat', { ...data, body: text })
+                if (!text.trim()) return
+                await send(text)
                 set('')
-                await load()
               })
             }}
           >
@@ -599,7 +570,11 @@ export function Conversation({ order, side, partner, close }) {
                   if (text.trim()) e.target.form.requestSubmit()
                 }
               }}
-              onChange={(e) => set(e.target.value)}
+              onChange={(e) => {
+                set(e.target.value)
+                typing(!!e.target.value.trim())
+              }}
+              onBlur={() => typing(false)}
               aria-label="Tulis pesan"
               placeholder="Tulis pesan…"
             />

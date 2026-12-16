@@ -54,11 +54,24 @@ test('HPP per porsi, margin dan pembulatan harga', () => {
   assert.deepEqual(calculate(recipe), { batch: 40000, hpp: 4000, suggested: 6000, profit: 2000 })
 })
 
+async function* events(response) {
+  let buffer = ''
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    buffer += chunk
+    const lines = buffer.split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      if (line.startsWith('data: ')) yield JSON.parse(line.slice(6))
+    }
+  }
+}
+
 async function setup(t, env = {}) {
   const handle = await testApp(env)
   const server = createServer(handle)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(async () => {
+    handle.stopStreams()
     await new Promise((resolve) => server.close(resolve))
     await handle.close()
   })
@@ -67,12 +80,21 @@ async function setup(t, env = {}) {
     let cookie = ''
     return async (path, body, code = 200, headers = {}) => {
       const res = await fetch(endpoint + path, {
+        signal: path === 'chat/events' ? AbortSignal.timeout(10000) : undefined,
         headers: { cookie, 'Content-Type': 'application/json', ...headers },
         method: body ? 'POST' : 'GET',
         body: body ? JSON.stringify(body) : undefined,
       })
       if (res.headers.get('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0]
       if (res.status === 429) assert.ok(Number(res.headers.get('retry-after')) > 0)
+      if (path === 'chat/events' && res.ok) {
+        assert.equal(res.status, code)
+        assert.match(res.headers.get('content-type'), /^text\/event-stream/)
+        assert.equal(res.headers.get('x-accel-buffering'), 'no')
+        const stream = events(res)
+        assert.deepEqual((await stream.next()).value, { type: 'ready' })
+        return async () => (await stream.next()).value
+      }
       if (res.headers.get('content-type') === 'image/webp') {
         assert.equal(res.status, code)
         return Buffer.from(await res.arrayBuffer())
@@ -173,6 +195,51 @@ async function checkoutFixture(t) {
     },
   }
 }
+test('Notifikasi chat privat, status mengetik sementara, dan koneksi berakhir saat keluar', async (t) => {
+  const { seller, buyer, other, shop, request } = await checkoutFixture(t)
+  await other('chat/events', undefined, 401)
+  await other('buyer', {
+    mode: 'register',
+    phone: '081200004444',
+    password: 'contoh12345',
+    name: 'Tamu',
+  })
+  const outsider = await other('chat/events')
+  const partner = await seller('chat/events')
+  const { id: order } = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })
+  assert.deepEqual(await partner(), { type: 'order', order })
+  const customer = await buyer('chat/events')
+  const indicator = { order, side: 'buyer', typing: true }
+  await other('chat/typing', indicator, 403)
+  await seller('chat/typing', indicator, 403)
+  await buyer('chat/typing', { ...indicator, typing: 'yes' }, 400)
+  await buyer('chat/typing', indicator)
+  assert.deepEqual(await partner(), { type: 'typing', order, typing: true })
+  await buyer('chat/typing', { ...indicator, typing: false })
+  assert.deepEqual(await partner(), { type: 'typing', order, typing: false })
+  const path = 'chat?order=' + order + '&side=seller&after=0'
+  assert.deepEqual((await seller(path)).messages, [])
+  assert.equal((await seller('dashboard')).orders[0].unread, 0)
+  await seller('chat/typing', { ...indicator, side: 'seller' })
+  assert.deepEqual(await customer(), { type: 'typing', order, typing: true })
+  await buyer('chat', { order, side: 'buyer', body: 'Pesan pribadi' })
+  for (const next of [partner, customer])
+    assert.deepEqual(await next(), { type: 'message', order, side: 'buyer' })
+  const [message] = (await seller(path)).messages
+  assert.equal(message.body, 'Pesan pribadi')
+  await seller('chat', { side: 'seller', order, seen: message.id })
+  assert.deepEqual(await partner(), { type: 'seen', order })
+  await seller('status', { id: order, status: 'Batal' })
+  for (const next of [partner, customer]) assert.deepEqual(await next(), { type: 'order', order })
+  await buyer('chat/typing', indicator, 409)
+  await other('buyer', { mode: 'logout' })
+  assert.equal(await outsider(), undefined)
+  await buyer('buyer', { mode: 'logout' })
+  assert.equal(await customer(), undefined)
+  await seller('access', { mode: 'logout' })
+  assert.equal(await partner(), undefined)
+})
+
 test('Batas 30 km, posisi GPS segar, akurasi, perubahan lokasi, sesi dan masa berlaku', async (t) => {
   const { seller, buyer, other, shop, request } = await checkoutFixture(t)
   const here = locationAtShop(shop)

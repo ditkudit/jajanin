@@ -1,3 +1,4 @@
+import { useChatEvents } from './chat'
 import {
   PaymentSettings,
   PaymentDialog,
@@ -150,6 +151,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
   const products = data.products.filter((p) => p.shop === shop.id)
   const active = products.filter((p) => p.available)
   const load = useRefresh('dashboard', setDash)
+  const channel = useChatEvents(!shop.example && shop.id, load, modal)
   useEffect(() => {
     run(load)
     const timer = setInterval(() => {
@@ -514,6 +516,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
         {tab === 'Kalkulator HPP' && <CalculatorTab recipes={dash.recipes} after={after} />}
         {modal?.type === 'thread' && (
           <Conversation
+            channel={channel}
             order={modal.order}
             side="seller"
             partner={modal.order.name}

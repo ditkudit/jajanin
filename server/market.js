@@ -164,13 +164,14 @@ export async function authenticate({ b, db, limit, ip, buyer }) {
   return id
 }
 
-export async function chat({ db, scope, buyer, route, b, query, limit, ip, touch }) {
+export async function chat({ db, scope, buyer, route, b, query, limit, ip, touch, announce }) {
   const read = route === 'GET /api/chat'
+  const typing = route === 'POST /api/chat/typing'
   const side = read ? query.get('side') : b.side
   const orderId = str(read ? query.get('order') : b.order, 64, true)
   check(side === 'buyer' || side === 'seller')
   const row = await db.one(
-    'SELECT scope,customer,status FROM orders WHERE id=?' + (read ? '' : db.lock),
+    'SELECT scope,customer,status FROM orders WHERE id=?' + (read || typing ? '' : db.lock),
     orderId,
   )
   check(
@@ -187,6 +188,15 @@ export async function chat({ db, scope, buyer, route, b, query, limit, ip, touch
     )
     return query.has('after') ? { messages, status: row.status } : messages
   }
+  const participants = { buyer: 'buyer:' + row.customer, seller: 'dash:' + row.scope }
+  if (typing) {
+    check(typeof b.typing === 'boolean')
+    check(['Baru', 'Diproses'].includes(row.status), 'Percakapan sudah ditutup.', 409)
+    limit('typing:' + side + ':' + orderId, 90)
+    const peer = side === 'buyer' ? participants.seller : participants.buyer
+    announce([peer], { type: 'typing', order: orderId, typing: b.typing })
+    return { ok: true }
+  }
   if (b.seen) {
     const changed = await db.run(
       'UPDATE messages SET seen=1 WHERE orderId=? AND side<>? AND id<=? AND seen=0',
@@ -194,7 +204,10 @@ export async function chat({ db, scope, buyer, route, b, query, limit, ip, touch
       side,
       num(b.seen, 1, Number.MAX_SAFE_INTEGER),
     )
-    if (changed) touch(side === 'buyer' ? { customer: row.customer } : { scope: row.scope })
+    if (changed) {
+      touch(side === 'buyer' ? { customer: row.customer } : { scope: row.scope })
+      announce([participants[side]], { type: 'seen', order: orderId })
+    }
     return { ok: true }
   }
   limit('chat:' + ip, 45)
@@ -212,5 +225,6 @@ export async function chat({ db, scope, buyer, route, b, query, limit, ip, touch
     Date.now(),
   )
   touch(side === 'buyer' ? { scope: row.scope } : { customer: row.customer })
+  announce(Object.values(participants), { type: 'message', order: orderId, side })
   return { ok: true }
 }

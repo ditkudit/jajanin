@@ -1,3 +1,4 @@
+import { useChatEvents } from './chat'
 import { Checkout, CheckoutDetails, PaymentDialog, canCancel, fulfillmentLabel } from './checkout'
 import {
   Account,
@@ -123,6 +124,7 @@ function App() {
     setData(next)
     setFailed(false)
   })
+  const channel = useChatEvents(data?.buyer?.id, refresh, modal)
   useEffect(() => {
     refresh().catch(() => setFailed(true))
     return watchSession()
@@ -630,6 +632,7 @@ function App() {
       )}
       {modal?.type === 'thread' && (
         <Conversation
+          channel={channel}
           side="buyer"
           partner={modal.shop?.name || 'Lapak'}
           order={modal.order}

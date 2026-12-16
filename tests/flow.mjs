@@ -66,6 +66,61 @@ async function checkComposer() {
   assert.ok(usable, 'Tombol kirim chat tertutup')
   await p.setViewportSize(size)
 }
+async function checkLiveChat(seller) {
+  const partner = await seller.newPage()
+  partner.on('pageerror', (e) => errors.push(e.message))
+  partner.setDefaultTimeout(8000)
+  await partner.setViewportSize({ width: 390, height: 730 })
+  const [connected] = await Promise.all([
+    partner.waitForResponse((response) => response.url() === url + '/api/chat/events', {
+      timeout: 30000,
+    }),
+    partner.goto(url + '/mitra/chat', { waitUntil: 'domcontentloaded', timeout: 30000 }),
+  ])
+  assert.equal(connected.status(), 200)
+  await partner.locator('.chatRow').waitFor()
+  const buyerInput = p.getByLabel('Tulis pesan')
+  const sellerInput = partner.getByLabel('Tulis pesan')
+  await buyerInput.fill('Masih tersedia?')
+  await click('Kirim pesan')
+  await partner.getByText('1 baru', { exact: true }).waitFor({ timeout: 3000 })
+  await partner.locator('.chatRow').click()
+  await partner.locator('.bubble').filter({ hasText: 'Masih tersedia?' }).waitFor()
+  const updates = []
+  partner.on('request', (req) => {
+    if (req.url() === url + '/api/chat/typing') updates.push(req.postDataJSON())
+  })
+  await sellerInput.pressSequentially('Masih, kak')
+  await p.getByText('Sedang mengetik', { exact: true }).waitFor({ timeout: 2000 })
+  assert.equal(await partner.locator('.typingHint').count(), 0)
+  assert.equal(updates.length, 1)
+  assert.deepEqual(Object.keys(updates[0]).sort(), ['order', 'side', 'typing'])
+  await shot('buyer-typing')
+  await partner.getByRole('button', { name: 'Kirim pesan' }).click()
+  await p.locator('.bubble').filter({ hasText: 'Masih, kak' }).waitFor({ timeout: 3000 })
+  await p.locator('.typingHint').waitFor({ state: 'hidden', timeout: 1500 })
+  await buyerInput.fill('Boleh tambah sambal?')
+  await partner.locator('.typingHint').waitFor({ timeout: 2000 })
+  await partner.screenshot({ path: '.work/seller-typing.png' })
+  await partner.locator('.typingHint').waitFor({ state: 'hidden', timeout: 5000 })
+  assert.equal(await partner.locator('.bubble').count(), 2)
+  await buyerInput.fill('Terima kasih')
+  await partner.locator('.typingHint').waitFor({ timeout: 2000 })
+  await buyerInput.fill('')
+  await partner.locator('.typingHint').waitFor({ state: 'hidden', timeout: 1500 })
+  await seller.setOffline(true)
+  await partner.waitForFunction(() => !navigator.onLine)
+  await buyerInput.fill('Sampai nanti')
+  await click('Kirim pesan')
+  await p.getByText('Sampai nanti').waitFor()
+  assert.equal(await partner.locator('.bubble').count(), 2)
+  const reconnected = partner.waitForResponse((response) => response.url() === url + '/api/chat/events')
+  await seller.setOffline(false)
+  assert.equal((await reconnected).status(), 200)
+  await partner.getByText('Sampai nanti').waitFor({ timeout: 3000 })
+  assert.equal(await partner.locator('.bubble').count(), 3)
+  await partner.close()
+}
 async function checkShopLimit() {
   const seller = await browser.newContext()
   const post = async (path, data) => {
@@ -114,12 +169,13 @@ async function checkShopLimit() {
       .filter({ hasText: 'Kedai Roti' })
       .getByRole('button', { name: 'Chat' })
       .click()
+    await checkLiveChat(seller)
     const dashboard = await (await seller.request.get(url + '/api/dashboard')).json()
     const id = dashboard.orders[0].id
     await post('chat', { side: 'seller', order: id, body: 'L'.repeat(800) })
     await post('status', { id, status: 'Batal' })
     await p.getByText('Percakapan ditutup.').waitFor({ timeout: 12000 })
-    assert.equal(await p.locator('.bubble').count(), 1)
+    assert.equal(await p.locator('.bubble').count(), 4)
     assert.equal(await p.locator('.compose').count(), 0)
     await shot('closed-chat')
     await click('Tutup')
@@ -609,7 +665,7 @@ try {
   console.error(e)
   process.exitCode = 1
 } finally {
+  await browser.close()
   await new Promise((resolve) => server.close(resolve))
   await handle.close()
-  await browser.close()
 }
