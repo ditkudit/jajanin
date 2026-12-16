@@ -1,6 +1,10 @@
 import { DatabaseSync } from 'node:sqlite'
 import { upgrade } from './market.js'
 
+// Additive to v1. Older releases can still read orders without knowing about cancellations.
+export const cancellationTable =
+  'CREATE TABLE IF NOT EXISTS buyer_cancellations(orderId TEXT PRIMARY KEY REFERENCES orders(id), reason TEXT NOT NULL, created BIGINT NOT NULL)'
+
 export function openSQLite(file) {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;')
@@ -19,6 +23,7 @@ export function openSQLite(file) {
     ].join(';'),
   )
   upgrade(db, file)
+  db.exec(cancellationTable)
 
   return db
 }
@@ -128,6 +133,7 @@ export async function openStore(file, env, schema) {
   try {
     const [meta] = await sql`SELECT version FROM jajanin_schema`
     if (meta?.version !== schemaVersion) throw new Error('Versi skema PostgreSQL tidak sesuai')
+    await sql.unsafe(cancellationTable)
     return {
       driver: 'postgres',
       transaction: (work) => sql.begin((tx) => work(pgQueries(tx))),

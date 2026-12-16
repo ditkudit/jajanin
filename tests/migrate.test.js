@@ -84,6 +84,8 @@ test(
     INSERT INTO orders(id,customer,shop,scope,status,items,created) VALUES('o','b','s','s','Baru','[]',1700000000123);
     INSERT INTO orders(id,customer,shop,scope,status,items,finished) VALUES('done','b','s','s','Selesai','[]',1700000000123);
     INSERT INTO confirmations VALUES('o','012345');
+    INSERT INTO orders(id,customer,shop,scope,status,items,created) VALUES('cancel','b','s','s','Batal','[]',1700000000123);
+    INSERT INTO buyer_cancellations VALUES('cancel','Jadwal saya berubah',1700000001123);
     INSERT INTO receipt_shops VALUES('done','{"name":"Kedai Lama"}');
     INSERT INTO recipes(rowid,id,scope,data) VALUES(24,'r','s','{}');
     INSERT INTO messages(id,orderId,side,body,created) VALUES(42,'o','seller','Halo ? $1 ''',1700000000123);
@@ -97,7 +99,8 @@ test(
       products: 1,
       buyers: 1,
       sessions: 1,
-      orders: 2,
+      orders: 3,
+      buyer_cancellations: 1,
       receipt_shops: 1,
       confirmations: 1,
       messages: 1,
@@ -123,6 +126,7 @@ test(
     const state = await get('state')
     assert.equal(state.buyer.name, 'Citra')
     assert.equal(state.orders.find((o) => o.id === 'o').code, '012345')
+    assert.equal(state.orders.find((o) => o.id === 'cancel').cancel_reason, 'Jadwal saya berubah')
     assert.equal((await get('receipt?id=done')).shop.name, 'Kedai Lama')
     assert.equal((await get('chat?order=o&side=buyer'))[0].body, "Halo ? $1 '")
     const login = await fetch(url + 'buyer', {

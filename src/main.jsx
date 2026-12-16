@@ -48,7 +48,17 @@ import {
   ItemImg,
   Order,
 } from './common'
-import { categories, services, normalize, price, total, pages, pagePath } from './domain'
+import {
+  cancelReasons,
+  validCancelDetail,
+  categories,
+  services,
+  normalize,
+  price,
+  total,
+  pages,
+  pagePath,
+} from './domain'
 import { ProductGrid } from './product-grid'
 import { BuyerFooter, Guide } from './footer'
 import { Receipt, ReceiptButton } from './reports'
@@ -596,7 +606,14 @@ function App() {
       {modal?.type === 'guide' && (
         <Guide topic={modal.topic} demo={local.some((shop) => shop.example)} close={close} />
       )}
-      {modal?.type === 'cancel' && <CancelOrder order={modal.order} close={close} refresh={refresh} />}
+      {modal?.type === 'cancel' && (
+        <CancelOrder
+          order={modal.order}
+          shop={getShop(data, modal.order.shop)}
+          close={close}
+          refresh={refresh}
+        />
+      )}
       {modal?.type === 'thread' && (
         <Conversation
           side="buyer"
@@ -655,30 +672,77 @@ function App() {
   }
 }
 
-function CancelOrder({ order, close, refresh }) {
+function CancelOrder({ order, shop, close, refresh }) {
   const { run, busy, error } = useAction()
+  const [reason, setReason] = useState('')
+  const [detail, setDetail] = useState('')
+  const other = reason === 'Lainnya'
+  const ready = reason && (!other || validCancelDetail(detail))
+  function submit(e) {
+    e.preventDefault()
+    if (!ready || busy) return
+    run(async () => {
+      await api('cancel', { id: order.id, reason, detail: other ? detail.trim() : undefined })
+      close()
+      await refresh()
+    })
+  }
   return (
-    <Modal title="Batalkan pesanan?" close={close}>
-      <div className="stack">
-        <p>
-          Pesanan #{order.id.slice(0, 6).toUpperCase()} akan dibatalkan. Pesanan yang sudah diproses
-          perlu dikonfirmasi langsung ke lapak.
+    <Modal title="Batalkan pesanan?" close={() => !busy && close()}>
+      <form className="stack" onSubmit={submit}>
+        <div className="spread decisionSummary">
+          <div>
+            <b>{shop?.name}</b>
+            <p>#{order.id.slice(0, 6).toUpperCase()}</p>
+          </div>
+          <strong>{price(total(order.items))}</strong>
+        </div>
+        <fieldset className="cancelOptions" disabled={busy}>
+          <legend>Kenapa kamu ingin membatalkan?</legend>
+          <p>Alasan ini akan dilihat oleh penjual.</p>
+          {cancelReasons.map((option) => (
+            <label key={option}>
+              <input
+                type="radio"
+                name="reason"
+                value={option}
+                required
+                checked={reason === option}
+                onChange={() => setReason(option)}
+              />
+              {option}
+            </label>
+          ))}
+        </fieldset>
+        {other && (
+          <label>
+            Alasan lain
+            <input
+              value={detail}
+              onChange={(e) => setDetail(e.target.value)}
+              disabled={busy}
+              placeholder="Tulis alasan singkat"
+              minLength={5}
+              maxLength={200}
+              required
+            />
+            <span className="muted fine">5–200 karakter. Hindari mencantumkan data pribadi.</span>
+          </label>
+        )}
+        <p className="fine">
+          Jika kamu membatalkan 3 kali dalam satu jam, kamu perlu menunggu 15 menit untuk memesan lagi di
+          lapak ini.
         </p>
         {error}
-        <button
-          className="primary"
-          disabled={busy}
-          onClick={() =>
-            run(async () => {
-              await api('cancel', { id: order.id })
-              await refresh()
-              close()
-            })
-          }
-        >
-          Ya, batalkan
-        </button>
-      </div>
+        <div className="decisionActions">
+          <button type="button" className="secondary" disabled={busy} onClick={close}>
+            Tetap pesan
+          </button>
+          <button className="primary cancelSubmit" disabled={busy || !ready}>
+            {busy ? 'Membatalkan…' : 'Ya, batalkan'}
+          </button>
+        </div>
+      </form>
     </Modal>
   )
 }
@@ -732,7 +796,8 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
   const { shop } = modal
   const [qty, set] = useState(modal.qty)
   const [review, setReview] = useState(false)
-  const { busy, run, error } = useAction()
+  const [note, setNote] = useState('')
+  const [confirming, setConfirming] = useState(false)
   const products = storeItems(data, shop)
   const items = pick(products, qty)
   const other = cart && cart.shop !== shop.id
@@ -741,19 +806,10 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
     else if (!other) setCart(null)
     close()
   }
-  const submit = (e) => {
-    e.preventDefault()
-    const values = Object.fromEntries(new FormData(e.currentTarget))
-    run(async () => {
-      await api('buy', { ...values, shop: shop.id, items })
-      await done()
-    })
-  }
+  if (confirming && data.buyer)
+    return <ConfirmOrder {...{ shop, items, note, done }} back={() => setConfirming(false)} />
   return (
-    <Modal
-      title={review ? (data.buyer ? 'Konfirmasi pesanan' : 'Akun pembeli') : shop.name}
-      close={close}
-    >
+    <Modal title={review ? (data.buyer ? 'Periksa pesanan' : 'Akun pembeli') : shop.name} close={close}>
       {!review && <Contact shop={shop} />}
       {review && data.owner ? (
         <SwitchRole owner={data.owner} done={refresh} />
@@ -767,7 +823,7 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
           </button>
         </div>
       ) : review ? (
-        <form className="stack top" onSubmit={submit}>
+        <div className="stack top">
           <button type="button" className="link" onClick={() => setReview(false)}>
             <ArrowLeft /> Ubah pesanan di {shop.name}
           </button>
@@ -787,6 +843,8 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
             Catatan untuk lapak
             <textarea
               name="note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
               rows="2"
               maxLength={700}
               placeholder={
@@ -802,11 +860,15 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
               : 'Untuk pesanan pertama, kirim kode konfirmasi ke lapak lewat WhatsApp setelah memesan.'}{' '}
             Tidak ada pembayaran di aplikasi.
           </p>
-          {error}
-          <button className="primary" disabled={busy}>
+          <button
+            type="button"
+            className="primary"
+            disabled={!items.length}
+            onClick={() => setConfirming(true)}
+          >
             Buat pesanan · {price(total(items))}
           </button>
-        </form>
+        </div>
       ) : (
         <>
           <p className="hint top">{shop.kind === 'Jasa' ? 'Daftar layanan' : 'Daftar menu'}</p>
@@ -824,6 +886,62 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
           </div>
         </>
       )}
+    </Modal>
+  )
+}
+
+function ConfirmOrder({ shop, items, note, back, done }) {
+  const { busy, run, error } = useAction()
+  const count = items.reduce((n, item) => n + item.qty, 0)
+  function confirm(event) {
+    if (event.detail > 1 || busy) return
+    run(async () => {
+      await api('buy', { shop: shop.id, items, note, confirmed: true })
+      await done()
+    })
+  }
+  return (
+    <Modal
+      title={shop.example ? 'Buat pesanan simulasi?' : 'Kirim pesanan sekarang?'}
+      close={() => !busy && back()}
+    >
+      <div className="stack">
+        <div className="decisionSummary">
+          <div className="row">
+            <Store size={19} />
+            <b>{shop.name}</b>
+          </div>
+          <div className="decisionItems">
+            {items.map((item) => (
+              <div key={item.id} className="spread">
+                <span>
+                  {item.qty} × {item.name}
+                </span>
+                <span>{price(item.price * item.qty)}</span>
+              </div>
+            ))}
+            {note.trim() && <p>“{note.trim()}”</p>}
+          </div>
+          <div className="spread">
+            <b>Total · {count} item</b>
+            <strong>{price(total(items))}</strong>
+          </div>
+        </div>
+        <p>
+          {shop.example
+            ? 'Ini hanya simulasi. Pesanan langsung selesai dan tidak dikirim ke penjual.'
+            : 'Pesanan akan dikirim ke penjual. Kamu bisa membatalkannya selama statusnya masih Baru.'}
+        </p>
+        {error}
+        <div className="decisionActions">
+          <button className="secondary" disabled={busy} onClick={back}>
+            Tidak, kembali
+          </button>
+          <button className="primary" disabled={busy} onClick={confirm}>
+            {busy ? 'Memproses…' : 'Ya, pesan'}
+          </button>
+        </div>
+      </div>
     </Modal>
   )
 }

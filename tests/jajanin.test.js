@@ -111,7 +111,8 @@ test('Dua pesanan dan perubahan status bersamaan hanya diproses sekali', async (
   const {
     products: [p],
   } = await buyer('state')
-  const place = () => buyer('buy', { shop: p.shop, items: [{ id: p.id, price: p.price, qty: 1 }] }, null)
+  const place = () =>
+    buyer('buy', { confirmed: true, shop: p.shop, items: [{ id: p.id, price: p.price, qty: 1 }] }, null)
   assert.deepEqual((await Promise.all([place(), place()])).sort(), [200, 409])
   const { orders } = await buyer('state')
   assert.equal(orders.length, 1)
@@ -120,6 +121,52 @@ test('Dua pesanan dan perubahan status bersamaan hanya diproses sekali', async (
   const finish = () => seller('status', { id, status: 'Selesai' }, null)
   assert.deepEqual((await Promise.all([finish(), finish()])).sort(), [200, 400])
   assert.equal((await buyer('receipt?id=' + id)).items.length, 1)
+})
+
+test('Jeda per lapak hanya untuk pembatalan pembeli dan berakhir setelah 15 menit', async (t) => {
+  const client = await setup(t, { DEMO: '0' })
+  const seller = client(),
+    buyer = client(),
+    other = client()
+  await seller('access', credentials)
+  await seller('product', prod)
+  await other('access', { ...credentials, username: 'tokolain' })
+  await other('product', { ...prod, name: 'Kopi' })
+  await buyer('buyer', {
+    mode: 'register',
+    name: 'Citra',
+    phone: '081200003456',
+    password: 'contoh12345',
+  })
+  const { products } = await buyer('state')
+  const place = (name, code = 200) => {
+    const p = products.find((i) => i.name === name)
+    return buyer(
+      'buy',
+      { confirmed: true, shop: p.shop, items: [{ id: p.id, price: p.price, qty: 1 }], note: 'Tanpa es' },
+      code,
+    )
+  }
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const first = await place('Es Teh')
+  await seller('status', { id: first.id, status: 'Batal' })
+  for (let i = 0; i < 3; i++) {
+    now += 60000
+    const { id } = await place('Es Teh')
+    const cancel = () => buyer('cancel', { id, reason: 'Jadwal saya berubah' }, null)
+    assert.deepEqual((await Promise.all([cancel(), cancel()])).sort(), [200, 409])
+    const order = (await seller('dashboard')).orders[0]
+    assert.equal(order.cancel_reason, 'Jadwal saya berubah')
+    assert.equal(order.pending, 0)
+    assert.equal(order.note, 'Tanpa es')
+  }
+  assert.match((await place('Es Teh', 429)).error, /15 menit/)
+  await place('Kopi')
+  now += 14 * 60000
+  assert.match((await place('Es Teh', 429)).error, /1 menit/)
+  now += 60000
+  await place('Es Teh')
 })
 
 test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah selesai', async (t) => {
@@ -134,6 +181,7 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
     shops: [s],
   } = await buyer('state')
   const payload = {
+    confirmed: true,
     name: 'Pembeli',
     shop: s.id,
     phone: '081200003456',
@@ -142,6 +190,8 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   await buyer('buy', payload, 401)
   const account = { mode: 'register', phone: '081200003456', name: 'Citra', password: 'contoh12345' }
   await buyer('buyer', account)
+  await buyer('buy', { ...payload, confirmed: false }, 400)
+  assert.equal((await seller('dashboard')).orders.length, 0)
   await buyer('buy', { ...payload, items: [{ ...payload.items[0], price: 1 }] }, 400)
   const { id } = await buyer('buy', { ...payload, name: 'Nama lain', phone: '081200003400' })
   await buyer('buy', payload, 409)
@@ -177,6 +227,7 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   assert.equal((await other('state')).orders.length, 0)
   await other('status', { id, status: 'Diproses' }, 400)
   await seller('status', { id, status: 'Diproses', code })
+  await buyer('cancel', { id, reason: 'Jadwal saya berubah' }, 409)
   await seller('status', { id, status: 'Selesai' })
   await seller('status', { id, status: 'Selesai' }, 400)
   await seller('profile', { ...credentials, name: 'Nama baru' })
@@ -197,7 +248,15 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   const repeat = await buyer('buy', payload)
   assert.equal((await buyer('state')).orders[0].code, null)
   await other('cancel', { id: repeat.id }, 401)
-  await buyer('cancel', { id: repeat.id })
+  await stranger('cancel', { id: repeat.id, reason: 'Jadwal saya berubah' }, 409)
+  await buyer('cancel', { id: repeat.id }, 400)
+  await buyer('cancel', { id: repeat.id, reason: 'Lainnya', detail: '    ' }, 400)
+  await buyer('cancel', { id: repeat.id, reason: 'Lainnya', detail: 'a'.repeat(201) }, 400)
+  await buyer('cancel', { id: repeat.id, reason: 'Lainnya', detail: '  Saya harus pergi  ' })
+  await buyer('cancel', { id: repeat.id, reason: 'Jadwal saya berubah' }, 409)
+  assert.equal((await seller('dashboard')).orders[0].cancel_reason, 'Saya harus pergi')
+  assert.equal((await buyer('state')).orders[0].cancel_reason, 'Saya harus pergi')
+  assert.equal((await other('dashboard')).orders.length, 0)
   await buyer('receipt?id=' + repeat.id, undefined, 404)
   assert.equal((await buyer('state')).orders[0].status, 'Batal')
   await seller('access', { mode: 'logout' })
@@ -217,7 +276,11 @@ test('Satu peran per sesi termasuk demo, tanpa akses silang riwayat dan struk', 
   await call('access', credentials, 403)
   await call('dashboard', undefined, 401)
   const product = (await call('state')).products.find((p) => p.shop === demo.id)
-  const payload = { shop: demo.id, items: [{ id: product.id, qty: 1, price: product.price }] }
+  const payload = {
+    confirmed: true,
+    shop: demo.id,
+    items: [{ id: product.id, qty: 1, price: product.price }],
+  }
   const simulated = await call('buy', payload)
   const receipt = 'receipt?id=' + simulated.id
   assert.equal((await call(receipt)).shop.example, 1)

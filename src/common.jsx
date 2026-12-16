@@ -243,6 +243,12 @@ export function Order({ order, shop, children, confirmation, openShop }) {
         ))}
       </div>
       {order.note && <p>“{order.note}”</p>}
+      {order.cancel_reason && (
+        <div className="cancelReason">
+          <b>{shop ? 'Alasan pembatalanmu' : 'Dibatalkan oleh pembeli'}</b>
+          <p>{order.cancel_reason}</p>
+        </div>
+      )}
       {confirmation}
       <div className="spread wrap orderFooter">
         <b>Total {price(total(order.items))}</b>

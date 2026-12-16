@@ -1050,6 +1050,95 @@ textarea {
   color: #756c65;
   background: #f2eee7;
 }
+.decisionSummary,
+.cancelReason {
+  padding: 15px 17px;
+  border-radius: 15px;
+  background: #faf8f4;
+  overflow-wrap: anywhere;
+}
+.decisionSummary svg,
+.decisionSummary strong {
+  color: var(--deep);
+}
+.decisionSummary strong {
+  font-size: 18px;
+  white-space: nowrap;
+}
+.decisionItems {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  border-block: 1px solid var(--line);
+  padding-block: 12px;
+  margin-block: 12px;
+}
+.decisionItems .spread > span:last-child {
+  white-space: nowrap;
+}
+.decisionItems p {
+  white-space: pre-wrap;
+}
+.decisionActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.decisionActions button {
+  padding-inline: 8px;
+}
+.cancelOptions {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.cancelOptions legend {
+  padding: 0;
+  font-weight: 800;
+}
+.cancelOptions p {
+  margin: 3px 0 10px;
+  font-size: 13px;
+}
+.cancelOptions label {
+  cursor: pointer;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.cancelOptions label:hover {
+  background: #faf8f4;
+}
+.cancelOptions label:has(:checked) {
+  color: var(--accent-text, #99380f);
+  background: var(--soft);
+}
+.cancelOptions input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--deep);
+}
+.primary.cancelSubmit {
+  background: #b3372d;
+}
+.primary.cancelSubmit:hover:not(:disabled) {
+  background: #932d25;
+}
+.cancelReason {
+  margin: 6px 0 16px;
+  padding: 12px 14px;
+}
+.order .cancelReason p {
+  margin: 3px 0 0;
+}
 .lines {
   margin: 14px 0;
   border-block: 1px solid var(--line);

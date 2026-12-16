@@ -5,7 +5,7 @@ import { extname } from 'node:path'
 import { randomBytes, randomUUID, randomInt } from 'node:crypto'
 import { seed } from './seed.js'
 import { signed, ingest } from './webhook.js'
-import { categories, services, pagePath } from '../src/domain.js'
+import { cancelReasons, validCancelDetail, categories, services, pagePath } from '../src/domain.js'
 
 const day = 86400000
 const types = {
@@ -20,6 +20,22 @@ const types = {
 }
 const parseOrder = (o) => ({ ...o, items: JSON.parse(o.items) })
 const token = () => randomBytes(32).toString('hex')
+
+async function checkCancellations(db, buyer, shop, now) {
+  const recent = await db.all(
+    'SELECT c.created FROM buyer_cancellations c JOIN orders o ON o.id=c.orderId WHERE o.customer=? AND o.shop=? AND o.scope=o.shop AND c.created>? ORDER BY c.created DESC LIMIT 3',
+    buyer,
+    shop,
+    now - 75 * 60000,
+  )
+  if (recent.length < 3 || recent[0].created - recent[2].created > 3600000) return
+  const minutes = Math.ceil((recent[0].created + 15 * 60000 - now) / 60000)
+  check(
+    minutes <= 0,
+    `Kamu membatalkan 3 pesanan di lapak ini dalam satu jam. Coba lagi dalam ${minutes} menit.`,
+    429,
+  )
+}
 
 export async function openApp(file, env = process.env, schema) {
   const accounts = JSON.parse(env.META_ACCOUNTS || '{}')
@@ -167,7 +183,8 @@ export async function openApp(file, env = process.env, schema) {
         const route = req.method + ' ' + pathname
         const buyer = session?.buyer
           ? await one(
-              'SELECT id,name,phone FROM buyers WHERE id=?' + (route === 'POST /api/buy' ? db.lock : ''),
+              'SELECT id,name,phone FROM buyers WHERE id=?' +
+                (['POST /api/buy', 'POST /api/cancel'].includes(route) ? db.lock : ''),
               session.buyer,
             )
           : null
@@ -234,7 +251,7 @@ export async function openApp(file, env = process.env, schema) {
           const orders = buyer
             ? (
                 await all(
-                  "SELECT id,shop,items,created,status,note,(SELECT code FROM confirmations WHERE orderId=orders.id) AS code,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='seller' AND seen=0) AS unread FROM orders WHERE customer=? ORDER BY created DESC",
+                  "SELECT id,shop,items,created,status,note,(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,(SELECT code FROM confirmations WHERE orderId=orders.id) AS code,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='seller' AND seen=0) AS unread FROM orders WHERE customer=? ORDER BY created DESC",
                   buyer.id,
                 )
               ).map(parseOrder)
@@ -292,14 +309,26 @@ export async function openApp(file, env = process.env, schema) {
         if (route === 'POST /api/cancel') {
           check(buyer, 'Masuk sebagai pembeli.', 401)
           const id = str(b.id, 64, true)
+          check(cancelReasons.includes(b.reason), 'Pilih alasan pembatalan.')
+          const other = b.reason === 'Lainnya'
+          check(
+            !other || validCancelDetail(b.detail),
+            'Tulis alasan pembatalan dalam 5 sampai 200 karakter.',
+          )
           check(
             await run(
               "UPDATE orders SET status='Batal' WHERE status='Baru' AND customer=? AND id=?",
               buyer.id,
               id,
             ),
-            'Pesanan tidak bisa dibatalkan.',
+            'Status pesanan sudah berubah. Cek Pesanan saya atau hubungi lapak.',
             409,
+          )
+          await run(
+            'INSERT INTO buyer_cancellations(orderId,reason,created) VALUES(?,?,?)',
+            id,
+            other ? b.detail.trim() : b.reason,
+            now,
           )
           await run('DELETE FROM confirmations WHERE orderId=?', id)
           return { ok: true }
@@ -309,7 +338,7 @@ export async function openApp(file, env = process.env, schema) {
         if (route === 'GET /api/dashboard') {
           const orders = (
             await all(
-              "SELECT id,name,phone,items,note,status,channel,created,finished,CAST(EXISTS(SELECT 1 FROM buyers WHERE id=orders.customer) AS INTEGER) AS online,CAST(EXISTS(SELECT 1 FROM confirmations WHERE orderId=orders.id) AS INTEGER) AS pending,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='buyer' AND seen=0) AS unread FROM orders WHERE scope=? ORDER BY created DESC",
+              "SELECT id,name,phone,items,note,status,channel,created,finished,(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,CAST(EXISTS(SELECT 1 FROM buyers WHERE id=orders.customer) AS INTEGER) AS online,CAST(EXISTS(SELECT 1 FROM confirmations WHERE orderId=orders.id) AS INTEGER) AS pending,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='buyer' AND seen=0) AS unread FROM orders WHERE scope=? ORDER BY created DESC",
               scope,
             )
           ).map(parseOrder)
@@ -333,6 +362,7 @@ export async function openApp(file, env = process.env, schema) {
         if (placing || route === 'POST /api/record') {
           if (placing) {
             check(buyer, 'Masuk sebagai pembeli untuk memesan.', 401)
+            check(b.confirmed === true, 'Konfirmasi pesanan dulu. Muat ulang halaman bila diperlukan.')
             limit('buy:' + buyer.id, 8, 600000)
             limit('orders:' + ip, 32, 600000)
           }
@@ -370,6 +400,7 @@ export async function openApp(file, env = process.env, schema) {
           const note = str(b.note || '', 700)
           let confirm = false
           if (placing && !simulated) {
+            await checkCancellations(db, buyer.id, store.id, now)
             const active = await all(
               "SELECT shop,items,created FROM orders WHERE customer=? AND scope=shop AND status IN ('Baru','Diproses')",
               buyer.id,

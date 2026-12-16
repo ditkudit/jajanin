@@ -20,6 +20,22 @@ export function pagePath(pathname) {
 
 export const services = ['Cuci sepatu', 'Bengkel', 'Kebersihan', 'Laundry', 'Elektronik', 'Lainnya']
 export const categories = ['Nasi', 'Mi & Bakso', 'Ayam', 'Camilan', 'Minuman', 'Manis', 'Lainnya']
+export const cancelReasons = [
+  'Salah pilih item atau jumlah',
+  'Pesanan terbuat dua kali',
+  'Jadwal saya berubah',
+  'Lapak belum merespons',
+  'Lainnya',
+]
+export function validCancelDetail(value) {
+  return (
+    typeof value === 'string' &&
+    value.trim().length >= 5 &&
+    value.length <= 200 &&
+    !/[\p{Cc}\p{Cf}]/u.test(value) &&
+    /\p{L}/u.test(value)
+  )
+}
 export const price = (n) => 'Rp' + Math.round(n).toLocaleString('id-ID')
 export const total = (items) => items.reduce((sum, item) => sum + item.price * item.qty, 0)
 export const normalize = (s) =>
