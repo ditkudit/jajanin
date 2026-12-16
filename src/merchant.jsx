@@ -1,4 +1,5 @@
 import { useChatEvents } from './chat'
+import { useOrderSubmit } from './submit'
 import { NotificationBell } from './notifications'
 import {
   PaymentSettings,
@@ -35,7 +36,6 @@ import {
   Empty,
   useAction,
   useRefresh,
-  formKey,
   Order,
   Chat,
   Quantities,
@@ -545,7 +545,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
           <EditShop locked={!!products.length} {...{ shop, close, after }} />
         )}
         {modal?.type === 'record' && (
-          <Record {...{ close, after }} products={active} message={modal.message} />
+          <Record {...{ close, after }} shop={shop.id} products={active} message={modal.message} />
         )}
         {modal?.type === 'product' && <Product {...{ close, after, service }} product={modal.product} />}
         {modal?.type === 'cancel' && (
@@ -568,8 +568,9 @@ export function Merchant({ data, go, refresh, notify, section }) {
   )
 }
 
-function Record({ products, message, close, after }) {
-  const [requestId] = useState(formKey)
+function Record({ shop, products, message, close, after }) {
+  const submit = useOrderSubmit('record', shop)
+  const [similar, setSimilar] = useState(null)
   const [channel, setChannel] = useState(message?.channel || 'WhatsApp')
   const [raw, setRaw] = useState(message?.body || '')
   const [form, setForm] = useState(message?.parsed || { name: '', phone: '', note: '' })
@@ -597,20 +598,63 @@ function Record({ products, message, close, after }) {
     setQty(Object.fromEntries(result.items.map((i) => [i.id, i.qty])))
     setReview(true)
   }
-  const save = () =>
+  const save = (repeatOf) =>
     run(async () => {
-      const { replayed } = await api('record', {
+      const result = await submit({
         ...form,
-        requestId,
+        canConfirmSimilar: true,
+        repeatOf,
         name: form.name.trim() || 'Pelanggan',
         channel,
         items,
         ref: message?.ref,
       })
-      await after(replayed ? 'Pesanan ini sudah tercatat' : 'Pesanan berhasil dicatat')
+      if (result.similar) return setSimilar(result.similar)
+      await after(result.replayed ? 'Pesanan ini sudah tercatat' : 'Pesanan berhasil dicatat')
     })
+  if (similar)
+    return (
+      <Modal title="Pesanan serupa sudah tercatat" close={() => !busy && setSimilar(null)}>
+        <div className="stack">
+          <div className="decisionSummary">
+            <b>
+              #{similar.slice(0, 6).toUpperCase()} · {form.name.trim() || 'Pelanggan'}
+            </b>
+            <div className="decisionItems">
+              {items.map((item) => (
+                <p key={item.id}>
+                  {item.qty} × {item.name}
+                </p>
+              ))}
+            </div>
+            <b>Total {price(total(items))}</b>
+          </div>
+          <p>
+            Rincian yang sama tersimpan kurang dari satu menit lalu. Buat transaksi baru hanya jika ini
+            penjualan lain.
+          </p>
+          {error}
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => run(() => after('Transaksi sebelumnya tetap dipakai'))}
+          >
+            Pakai transaksi sebelumnya
+          </button>
+          <button
+            className="secondary"
+            disabled={busy}
+            onClick={(event) => {
+              if (event.detail <= 1) save(similar)
+            }}
+          >
+            Catat sebagai transaksi baru
+          </button>
+        </div>
+      </Modal>
+    )
   return (
-    <Modal title="Catat pesanan" close={close}>
+    <Modal title="Catat pesanan" close={() => !busy && close()}>
       <div className="stack">
         {!message && (
           <div className="tabs">
@@ -666,8 +710,8 @@ function Record({ products, message, close, after }) {
         {input('note', 'Catatan', 'Permintaan khusus, alamat, atau waktu ambil', 700)}
         <Quantities {...{ products, qty, setQty }} editable />
         {error}
-        <button className="primary" disabled={busy || !items.length} onClick={save}>
-          Simpan pesanan · {price(total(items))}
+        <button className="primary" disabled={busy || !items.length} onClick={() => save()}>
+          {busy ? 'Menyimpan…' : 'Simpan pesanan · ' + price(total(items))}
         </button>
       </div>
     </Modal>

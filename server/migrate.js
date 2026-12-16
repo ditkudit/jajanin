@@ -17,6 +17,7 @@ const tables = [
   'shop_checkout',
   'order_checkout',
   'order_submissions',
+  'order_intents',
   'order_notifications',
   'messages',
   'recipes',

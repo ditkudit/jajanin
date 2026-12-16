@@ -87,6 +87,7 @@ test(
     INSERT INTO orders(id,customer,shop,scope,status,items,created) VALUES('cancel','b','s','s','Batal','[]',1700000000123);
     INSERT INTO buyer_cancellations VALUES('cancel','Jadwal saya berubah',1700000001123);
     INSERT INTO order_notifications VALUES('n','buyer:b','done','Selesai',1700000000123,0);
+    INSERT INTO order_intents VALUES('key',NULL,'details','done',1700000000123);
     INSERT INTO receipt_shops VALUES('done','{"name":"Kedai Lama"}');
     INSERT INTO recipes(rowid,id,scope,data) VALUES(24,'r','s','{}');
     INSERT INTO messages(id,orderId,side,body,created) VALUES(42,'o','seller','Halo ? $1 ''',1700000000123);
@@ -105,6 +106,7 @@ test(
       shop_checkout: 0,
       order_checkout: 0,
       order_submissions: 0,
+      order_intents: 1,
       order_notifications: 1,
       receipt_shops: 1,
       confirmations: 1,

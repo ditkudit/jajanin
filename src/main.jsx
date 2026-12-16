@@ -1,4 +1,5 @@
 import { useChatEvents } from './chat'
+import { useOrderSubmit } from './submit'
 import { NotificationBell } from './notifications'
 import { Checkout, CheckoutDetails, PaymentDialog, canCancel, fulfillmentLabel } from './checkout'
 import {
@@ -46,7 +47,6 @@ import {
   Modal,
   useAction,
   useRefresh,
-  formKey,
   Quantities,
   pick,
   Chat,
@@ -832,6 +832,7 @@ function Filter({ filters, local, apply, close }) {
 
 function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
   const { shop } = modal
+  const submit = useOrderSubmit('buy', data.buyer?.id)
   const [qty, set] = useState(modal.qty)
   const [review, setReview] = useState(false)
   const [note, setNote] = useState('')
@@ -885,7 +886,7 @@ function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
   if (confirming && data.buyer)
     return (
       <ConfirmOrder
-        {...{ shop, items, note, done, checkout, refresh }}
+        {...{ shop, items, note, done, checkout, refresh, submit }}
         back={() => setConfirming(false)}
       />
     )
@@ -985,16 +986,14 @@ function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
   )
 }
 
-function ConfirmOrder({ shop, items, note, back, done, checkout, refresh }) {
-  const [requestId] = useState(formKey)
+function ConfirmOrder({ shop, items, note, back, done, checkout, refresh, submit }) {
   const { busy, run, error } = useAction()
   const count = items.reduce((n, item) => n + item.qty, 0)
   function confirm(event) {
     if (event.detail > 1 || busy) return
     run(async () => {
       const { method, fulfillment, fix, address } = checkout
-      const { id, replayed } = await api('buy', {
-        requestId: shop.example ? requestId : undefined,
+      const { id, replayed } = await submit({
         shop: shop.id,
         items,
         note,

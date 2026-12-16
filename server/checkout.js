@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { authenticate, check, str } from './market.js'
 import { notify } from './notifications.js'
-import { total } from '../src/domain.js'
+import { orderDetails, total } from '../src/domain.js'
 
 // Keep large images and payment instructions off catalog and order-list responses.
 export const checkoutTables = [
   'CREATE TABLE IF NOT EXISTS order_submissions(request_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, orderId TEXT UNIQUE NOT NULL REFERENCES orders(id))',
+  'CREATE TABLE IF NOT EXISTS order_intents(intent_key TEXT PRIMARY KEY, draft_key TEXT UNIQUE, fingerprint TEXT NOT NULL, orderId TEXT UNIQUE NOT NULL REFERENCES orders(id), created BIGINT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS recent_intents ON order_intents(fingerprint,created DESC)',
   "CREATE INDEX IF NOT EXISTS active_customer_orders ON orders(customer) WHERE scope=shop AND status IN ('Baru','Diproses')",
   'CREATE TABLE IF NOT EXISTS shop_checkout(shop TEXT PRIMARY KEY REFERENCES shops(id), revision TEXT NOT NULL, delivery INTEGER NOT NULL, bank TEXT, qris TEXT)',
   'CREATE TABLE IF NOT EXISTS order_checkout(orderId TEXT PRIMARY KEY REFERENCES orders(id), method TEXT NOT NULL, paystate TEXT NOT NULL, destination TEXT, proof TEXT, reported BIGINT, verified BIGINT, delivery INTEGER NOT NULL, address TEXT, lat DOUBLE PRECISION, lng DOUBLE PRECISION, distance INTEGER NOT NULL)',
@@ -15,12 +17,11 @@ export const orderJoin = ' FROM orders LEFT JOIN order_checkout c ON c.orderId=o
 
 const hash = (fields) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 
-// The buyer or seller row is already locked by the enclosing transaction.
-// Real orders use the server-issued location ticket, scoped to the login session.
-export async function submission(db, sid, placing, store, b) {
+// Keep the original session/ticket mapping for already-open clients and old retries.
+function legacySubmission(sid, placing, store, b) {
   const online = placing && !store.example
   const nonce = online ? b.ticket : b.requestId
-  if (!nonce) return null // Older POS clients have no nonce. GPS is still required by order().
+  if (!nonce) return null
   const key = hash([sid, placing, str(nonce, 64, true)])
   const fingerprint = hash([
     key,
@@ -30,16 +31,86 @@ export async function submission(db, sid, placing, store, b) {
     ...(online ? [b.method, b.fulfillment, b.address] : []),
     ...(!placing ? [b.name, b.phone, b.channel, b.ref] : []),
   ])
-  const previous = await db.one(
-    'SELECT o.id,s.fingerprint FROM order_submissions s JOIN orders o ON o.id=s.orderId WHERE s.request_key=?',
-    key,
-  )
-  check(
-    !previous || previous.fingerprint === fingerprint,
-    'Pesanan ini sudah dikirim dengan detail berbeda. Periksa daftar pesanan.',
-    409,
-  )
-  return { key, fingerprint, id: previous?.id }
+  return { key, fingerprint }
+}
+
+// The transaction locks the buyer (buy) or shop (record) before reading these
+// keys. Both mappings, the draft archive, and the order commit together.
+export async function submission({ db, sid, placing, buyer, store, target, b }) {
+  const online = placing && !store.example
+  if (!online) check(b.requestId, 'Muat ulang formulir sebelum menyimpan pesanan.')
+  const legacy = legacySubmission(sid, placing, store, b)
+  const actor = placing ? ['buyer', buyer.id] : ['seller', target]
+  const intent = b.requestId == null ? null : hash([...actor, str(b.requestId, 64, true)])
+  const draft = !placing && b.ref ? hash([target, str(b.ref, 512, true)]) : null
+  const fingerprint = hash([actor, orderDetails(b, placing)])
+  const conflict = 'Transaksi ini sudah dikirim dengan detail berbeda. Periksa daftar pesanan.'
+  const prior =
+    legacy &&
+    (await db.one(
+      'SELECT orderId AS id,fingerprint FROM order_submissions WHERE request_key=?',
+      legacy.key,
+    ))
+  const matches = intent
+    ? await db.all(
+        'SELECT orderId AS id,fingerprint FROM order_intents WHERE intent_key=? OR draft_key=?',
+        intent,
+        draft,
+      )
+    : []
+  if (matches.length) {
+    const [match] = matches
+    check(
+      matches.length === 1 && match.fingerprint === fingerprint && (!prior || prior.id === match.id),
+      conflict,
+      409,
+    )
+    return { id: match.id, replayed: true }
+  }
+  if (prior) {
+    check(prior.fingerprint === legacy.fingerprint, conflict, 409)
+    return { id: prior.id, replayed: true }
+  }
+
+  // Separate till forms can represent two legitimate identical purchases.
+  // Only warn about a recent manual entry, never merge them by amount alone.
+  if (!placing && !draft) {
+    const recent = await db.one(
+      "SELECT o.id FROM order_intents i JOIN orders o ON o.id=i.orderId WHERE i.fingerprint=? AND i.created>=? AND o.scope=? AND o.status<>'Batal' ORDER BY i.created DESC,o.id DESC LIMIT 1",
+      fingerprint,
+      Date.now() - 60000,
+      target,
+    )
+    if (recent && recent.id !== b.repeatOf) {
+      // Older clients assume any successful response means an order was saved.
+      check(
+        b.canConfirmSimilar === true,
+        'Pesanan serupa sudah tercatat. Muat ulang dan periksa daftar pesanan.',
+        409,
+      )
+      return { similar: recent.id }
+    }
+  }
+  return {
+    async save(id) {
+      if (legacy)
+        await db.run(
+          'INSERT INTO order_submissions(request_key,fingerprint,orderId) VALUES(?,?,?)',
+          legacy.key,
+          legacy.fingerprint,
+          id,
+        )
+      if (intent)
+        await db.run(
+          'INSERT INTO order_intents(intent_key,draft_key,fingerprint,orderId,created) VALUES(?,?,?,?,?)',
+          intent,
+          draft,
+          fingerprint,
+          id,
+          Date.now(),
+        )
+    },
+  }
 }
 
 const rad = Math.PI / 180

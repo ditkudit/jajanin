@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { createHmac } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
-import { meters } from '../server/checkout.js'
+import { meters, submission } from '../server/checkout.js'
 import { limiter } from '../server/market.js'
 import { openSQLite, sqliteQueries } from '../server/database.js'
 import { notify } from '../server/notifications.js'
@@ -469,6 +469,44 @@ test('Dua pesanan dan perubahan status bersamaan hanya diproses sekali', async (
   assert.equal((await buyer('state')).orders.length, 1)
 })
 
+test('Satu transaksi pembeli di dua sesi dan tiket GPS baru tetap punya satu nomor', async (t) => {
+  const { seller, buyer, other, shop, request } = await checkoutFixture(t)
+  await other('buyer', { mode: 'login', phone: '081200003456', password: 'contoh12345' })
+  const body = { ...request, requestId: 'checkout-a' }
+  const left = { ...body, ...(await pickup(buyer, shop)) }
+  const right = { ...body, ...(await pickup(other, shop)) }
+  const results = await Promise.all([buyer('buy', left), other('buy', right), buyer('buy', left)])
+  const { id } = results[0]
+  assert.ok(id && results.every((row) => row.id === id))
+  assert.equal(results.filter((row) => row.replayed).length, 2)
+  assert.equal((await seller('notifications')).length, 1)
+  const { orders } = await buyer('state')
+  assert.equal(orders.length, 1)
+  await seller('status', { id, status: 'Diproses', code: orders[0].code })
+  await seller('status', { id, status: 'Selesai', received: true })
+  const fresh = { ...body, ...(await pickup(other, shop)) }
+  assert.deepEqual(await other('buy', fresh), { id, replayed: true })
+  await other('buy', { ...fresh, note: 'Berbeda' }, 409)
+  await other('buy', { ...fresh, method: 'Bank' }, 409)
+  assert.equal((await seller('dashboard')).orders.length, 1)
+  assert.equal((await buyer('receipt?id=' + id)).id, id)
+  const next = await other('buy', { ...body, requestId: 'checkout-b', ...(await pickup(other, shop)) })
+  assert.notEqual(next.id, id)
+  assert.equal((await seller('dashboard')).orders.length, 2)
+})
+
+test('Transaksi gagal tidak menghabiskan kunci, dan tiket lama tetap hanya bisa dipakai sekali', async (t) => {
+  const { seller, buyer, request, shop } = await checkoutFixture(t)
+  const body = { ...request, ...(await pickup(buyer, shop)), requestId: 'retry' }
+  await buyer('buy', { ...body, method: 'Bank' }, 400)
+  assert.deepEqual((await seller('dashboard')).orders, [])
+  const { id } = await buyer('buy', body)
+  await buyer('buy', { ...body, items: [{ ...body.items[0], price: 1 }] }, 409)
+  assert.deepEqual(await buyer('buy', { ...body, requestId: 'other-key' }), { id, replayed: true })
+  assert.deepEqual(await buyer('buy', { ...body, requestId: undefined }), { id, replayed: true })
+  assert.equal((await seller('dashboard')).orders.length, 1)
+})
+
 test('Satu pesanan aktif per lapak lintas perangkat, termasuk pelanggan lama', async (t) => {
   const { seller, buyer, other, request, shop } = await checkoutFixture(t)
   await other('buyer', { mode: 'login', phone: '081200003456', password: 'contoh12345' })
@@ -541,13 +579,89 @@ test('Dua sesi berebut slot terakhir di lapak berbeda, kemudian slot terbuka lag
 test('Pencatatan kasir boleh beruntun, kiriman sama memakai nomor yang sama', async (t) => {
   const { seller, request } = await checkoutFixture(t)
   const data = { channel: 'Langsung', name: 'Kasir', items: request.items, requestId: 'form-a' }
+  await seller('record', { ...data, requestId: undefined }, 400)
   const [a, b] = await Promise.all([seller('record', data), seller('record', data)])
   assert.equal(a.id, b.id)
   await seller('record', { ...data, name: 'Nama berubah' }, 409)
-  const next = await seller('record', { ...data, requestId: 'form-b' })
+  await seller('record', { ...data, requestId: 'form-b' }, 409)
+  const next = await seller('record', { ...data, requestId: 'form-b', repeatOf: a.id })
   assert.notEqual(next.id, a.id)
   assert.equal((await seller('dashboard')).orders.length, 2)
   assert.deepEqual(await seller('notifications'), [])
+})
+
+test('Dua kasir, satu kunci, peringatan formulir serupa dan konfirmasi penjualan berbeda', async (t) => {
+  const { seller, other, request } = await checkoutFixture(t)
+  await other('access', { ...credentials, mode: 'login' })
+  await seller('product', { ...prod, name: 'Kopi' })
+  const products = (await seller('mitra')).products
+  const items = products.map(({ id, price }) => ({ id, price, qty: 1 }))
+  const body = {
+    channel: 'Langsung',
+    name: 'Pelanggan',
+    items,
+    requestId: 'kasir-a',
+    canConfirmSimilar: true,
+  }
+  const [a, b] = await Promise.all([
+    seller('record', body),
+    other('record', { ...body, items: [...items].reverse() }),
+  ])
+  assert.ok(a.id && a.id === b.id)
+  assert.equal([a, b].filter((row) => row.replayed).length, 1)
+  await other('record', { ...body, items: request.items }, 409)
+  const next = { ...body, requestId: 'kasir-b' }
+  assert.deepEqual(await other('record', next), { similar: a.id })
+  assert.equal((await seller('dashboard')).orders.length, 1)
+  const confirm = { ...next, repeatOf: a.id }
+  const [c, d] = await Promise.all([seller('record', confirm), other('record', confirm)])
+  assert.ok(c.id && c.id !== a.id && c.id === d.id)
+  assert.equal((await seller('dashboard')).orders.length, 2)
+  await seller('access', { mode: 'logout' })
+  await seller('access', { ...credentials, mode: 'login' })
+  assert.deepEqual(await seller('record', body), { id: a.id, replayed: true })
+})
+
+test('Formulir berbeda dari dua kasir meminta konfirmasi sebelum menyimpan pesanan identik', async (t) => {
+  let clock = Date.now()
+  t.mock.method(Date, 'now', () => clock)
+  const { seller, other, request } = await checkoutFixture(t)
+  await other('access', { ...credentials, mode: 'login' })
+  const data = { name: 'Pelanggan', channel: 'Langsung', items: request.items, canConfirmSimilar: true }
+  const results = await Promise.all([
+    seller('record', { ...data, requestId: 'a' }),
+    other('record', { ...data, requestId: 'b' }),
+  ])
+  const { orders } = await seller('dashboard')
+  assert.equal(orders.length, 1)
+  assert.deepEqual(
+    results.find((row) => row.similar),
+    { similar: orders[0].id },
+  )
+  const third = await seller('record', { ...data, requestId: 'c', name: 'Tamu' })
+  assert.ok(third.id && third.id !== orders[0].id)
+  clock += 61000
+  const next = await other('record', { ...data, requestId: 'd' })
+  assert.ok(next.id && next.id !== orders[0].id)
+})
+
+test('Draf chat yang sama tetap mengarah ke satu pesanan walau dibuka dari dua formulir', async (t) => {
+  const store = openSQLite(':memory:')
+  t.after(() => store.close())
+  const db = sqliteQueries(store)
+  const draft = {
+    channel: 'WhatsApp',
+    name: 'Pelanggan',
+    items: [{ id: 'a', qty: 1, price: 10000 }],
+    ref: 'WhatsApp:uji:1',
+  }
+  const attempt = (sid, details) =>
+    submission({ db, sid, store: { id: 's' }, target: 's', placing: false, b: { ...draft, ...details } })
+  const first = await attempt('one', { requestId: 'first' })
+  db.run("INSERT INTO orders(id) VALUES('original')")
+  await first.save('original')
+  assert.deepEqual(await attempt('two', { requestId: 'second' }), { id: 'original', replayed: true })
+  await assert.rejects(attempt('three', { requestId: 'third', note: 'beda' }), { status: 409 })
 })
 
 test('Pembaruan ringan sesuai akun, status, katalog dan pesan baru', async (t) => {
@@ -764,9 +878,12 @@ test('Satu peran per sesi termasuk demo, tanpa akses silang riwayat dan struk', 
   const payload = {
     confirmed: true,
     shop: demo.id,
+    requestId: 'demo-buy',
     items: [{ id: product.id, qty: 1, price: product.price }],
   }
+  await call('buy', { ...payload, requestId: undefined }, 400)
   const simulated = await call('buy', payload)
+  assert.deepEqual(await call('buy', payload), { ...simulated, replayed: true })
   const receipt = 'receipt?id=' + simulated.id
   assert.equal((await call(receipt)).shop.example, 1)
   await call('buyer', { mode: 'logout' })
@@ -898,7 +1015,12 @@ test('Data contoh terpisah per sesi', async (t) => {
   assert.equal((await b('dashboard')).recipes.length, 0)
   const x = await a('state')
   const p = x.products[0]
-  const { id } = await a('record', { channel: 'Langsung', name: 'Contoh', items: [{ ...p, qty: 4 }] })
+  const { id } = await a('record', {
+    requestId: 'demo-record',
+    channel: 'Langsung',
+    name: 'Contoh',
+    items: [{ ...p, qty: 4 }],
+  })
   await a('status', { id, status: 'Batal' })
   assert.equal((await a('state')).products[0].sold, p.sold)
   assert.equal((await b('dashboard')).orders.length, 0)

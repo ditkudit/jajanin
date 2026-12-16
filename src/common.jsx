@@ -23,11 +23,16 @@ export function BrandLoading({ mitra = false }) {
   )
 }
 
-export async function api(path, body) {
+export async function api(path, body, signal) {
   const res = await fetch(
     '/api/' + path,
     body
-      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+      ? {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal,
+        }
       : {},
   )
   const response = await res.json()

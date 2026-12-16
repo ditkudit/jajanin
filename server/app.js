@@ -517,14 +517,14 @@ export async function openApp(file, env = process.env, schema) {
           )
           check(b.items.every((i) => i && typeof i === 'object'))
 
-          const attempt = await submission(db, sid, placing, store, b)
-          if (attempt?.id) return { id: attempt.id, replayed: true }
+          const ids = b.items.map((item) => str(item.id, 64, true))
+          check(new Set(ids).size === ids.length)
+          const attempt = await submission({ db, sid, placing, buyer, store, target, b })
+          if (attempt.id || attempt.similar) return attempt
           if (placing) {
             limit('buy:' + buyer.id, 8, 600000)
             limit('orders:' + ip, 32, 600000)
           } else limit('record:' + scope, 40)
-          const ids = b.items.map((item) => str(item.id, 64, true))
-          check(new Set(ids).size === ids.length)
           const rows = await db.all(
             'SELECT id,name,price FROM products WHERE shop=? AND available=1 AND id IN (' +
               ids.map(() => '?').join(',') +
@@ -591,13 +591,7 @@ export async function openApp(file, env = process.env, schema) {
             await gps.order({ db, buyer, sid, store, b, id })
             await notify(db, 'dash:' + target, id, 'incoming')
           }
-          if (attempt)
-            await run(
-              'INSERT INTO order_submissions(request_key,fingerprint,orderId) VALUES(?,?,?)',
-              attempt.key,
-              attempt.fingerprint,
-              id,
-            )
+          await attempt.save(id)
           touch({ scope: target, customer: buyer?.id })
           if (confirm)
             await run(

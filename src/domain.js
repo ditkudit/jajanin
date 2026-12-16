@@ -18,6 +18,19 @@ export function pagePath(pathname) {
   return Object.hasOwn(pages, path) ? path : null
 }
 
+// A GPS refresh or a different catalog sort order doesn't change the purchase.
+export function orderDetails(body, placing) {
+  const items = body.items.map(({ id, price, qty }) => [id, price, qty])
+  items.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  return [
+    items,
+    body.note || '',
+    ...(placing
+      ? [body.shop, body.method, body.fulfillment, body.address || '']
+      : [body.name, body.phone || '', body.channel, body.ref || '']),
+  ]
+}
+
 // Only count online orders that still require action from the buyer or seller.
 export function orderBlock(active, shop) {
   const shops = new Set(active.map((o) => o.shop))
