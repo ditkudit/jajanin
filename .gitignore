@@ -19,6 +19,7 @@ data/
 *.tgz
 *.zip
 *.sql
+!server/postgres.sql
 .npmrc
 .secrets/
 credentials*.json

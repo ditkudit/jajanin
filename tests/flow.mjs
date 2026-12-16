@@ -2,9 +2,10 @@ import { mkdirSync, readFileSync } from 'node:fs'
 mkdirSync('.work', { recursive: true })
 import { chromium } from 'playwright-core'
 import { createServer } from 'node:http'
-import { openApp } from '../server/app.js'
+import { testApp } from './database.mjs'
 import assert from 'node:assert/strict'
-const server = createServer(openApp(':memory:', {}))
+const handle = await testApp({})
+const server = createServer(handle)
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const context = await browser.newContext()
@@ -402,6 +403,7 @@ try {
   console.error(e)
   process.exitCode = 1
 } finally {
-  server.close()
+  await new Promise((resolve) => server.close(resolve))
+  await handle.close()
   await browser.close()
 }

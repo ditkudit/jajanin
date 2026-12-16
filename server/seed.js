@@ -190,7 +190,7 @@ const serviceList = [
     'wash',
   ],
 ]
-export function seed(db) {
+export async function seed(db) {
   for (const [
     index,
     [name, area, title, category, price, unit, duration, description, image],
@@ -202,12 +202,16 @@ export function seed(db) {
       ['Surabaya', 'Jawa Timur', 'Gubeng'],
     ]) {
       const id = 'jasa-' + city + '-' + index
-      db.prepare(
-        "INSERT OR IGNORE INTO shops(id,name,city,province,area,example,kind,hours) VALUES(?,?,?,?,?,1,'Jasa','Senin–Sabtu, 08.00–17.00')",
-      ).run(id, name, city, province, neighborhood)
-      db.prepare(
-        'INSERT OR IGNORE INTO products(id,shop,name,category,price,unit,duration,description,photo,base,keywords) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      ).run(
+      await db.run(
+        "INSERT INTO shops(id,name,city,province,area,example,kind,hours) VALUES(?,?,?,?,?,1,'Jasa','Senin–Sabtu, 08.00–17.00') ON CONFLICT DO NOTHING",
+        id,
+        name,
+        city,
+        province,
+        neighborhood,
+      )
+      await db.run(
+        'INSERT INTO products(id,shop,name,category,price,unit,duration,description,photo,base,keywords) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
         id + '-1',
         id,
         title,
@@ -223,15 +227,17 @@ export function seed(db) {
     }
   }
 
-  menus.forEach(([name, area, dishes], index) => {
+  for (const [index, [name, area, dishes]] of menus.entries()) {
     const store = 'contoh-' + (index + 1)
-    db.prepare('INSERT OR IGNORE INTO shops(id,name,city,area,example) VALUES(?,?,?,?,1)').run(
+    await db.run(
+      'INSERT INTO shops(id,name,city,area,example) VALUES(?,?,?,?,1) ON CONFLICT DO NOTHING',
       store,
       name,
       index < 8 ? 'Bandung' : index < 12 ? 'Jakarta' : index < 16 ? 'Surabaya' : 'Bandar Lampung',
       area,
     )
-    db.prepare("UPDATE shops SET province=? WHERE id=? AND province=''").run(
+    await db.run(
+      "UPDATE shops SET province=? WHERE id=? AND province=''",
       index < 8
         ? 'Jawa Barat'
         : index < 12
@@ -241,10 +247,9 @@ export function seed(db) {
             : 'Lampung',
       store,
     )
-    dishes.forEach(([title, category, price, file, count, keywords = ''], i) => {
-      db.prepare(
-        'INSERT OR IGNORE INTO products(id,shop,name,category,price,photo,base,keywords) VALUES(?,?,?,?,?,?,?,?)',
-      ).run(
+    for (const [i, [title, category, price, file, count, keywords = '']] of dishes.entries()) {
+      await db.run(
+        'INSERT INTO products(id,shop,name,category,price,photo,base,keywords) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
         store + '-' + i,
         store,
         title,
@@ -254,6 +259,6 @@ export function seed(db) {
         count,
         keywords,
       )
-    })
-  })
+    }
+  }
 }

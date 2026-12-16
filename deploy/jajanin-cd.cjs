@@ -57,7 +57,11 @@ function fetchRelease() {
     )
     execFileSync(
       node,
-      ['--input-type=module', '-e', "import {openApp} from './server/app.js'; openApp(':memory:')"],
+      [
+        '--input-type=module',
+        '-e',
+        "import {openApp} from './server/app.js'; await (await openApp(':memory:', {})).close()",
+      ],
       { cwd: tmp },
     )
     fs.symlinkSync(original + '/data', tmp + '/data')

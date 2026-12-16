@@ -7,24 +7,23 @@ export function signed(body, signature, secret) {
   return timingSafeEqual(expected, Buffer.from(signature.slice(7), 'hex'))
 }
 
-export function ingest(db, payload, accounts, productsFor) {
-  function receive(account, channel, ref, text, sender, name = '') {
+export async function ingest(db, payload, accounts, productsFor) {
+  async function receive(account, channel, ref, text, sender, name = '') {
     const shop = accounts[account]
     if (
       !shop ||
       !ref ||
       !text?.trim() ||
-      !db.prepare('SELECT 1 FROM shops WHERE id=? AND example=0').get(shop)
+      !(await db.one('SELECT 1 FROM shops WHERE id=? AND example=0', shop))
     )
       return
-    const parsed = extract(text.slice(0, 4000), productsFor(shop))
+    const parsed = extract(text.slice(0, 4000), await productsFor(shop))
     // Ignore unrelated conversations. Never confirm an incoming message as an order automatically.
     if (!parsed.items.length && !/\b(pesan|pesen|order|beli|bungkus|pesanan)\b/i.test(text)) return
     parsed.name ||= name
     if (channel === 'WhatsApp') parsed.phone ||= sender
-    db.prepare(
-      'INSERT OR IGNORE INTO inbox(ref,shop,channel,sender,body,parsed,created) VALUES(?,?,?,?,?,?,?)',
-    ).run(
+    await db.run(
+      'INSERT INTO inbox(ref,shop,channel,sender,body,parsed,created) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
       channel + ':' + account + ':' + ref,
       shop,
       channel,
@@ -40,7 +39,7 @@ export function ingest(db, payload, accounts, productsFor) {
         const value = change.value
         for (const message of value?.messages || []) {
           if (message.type === 'text')
-            receive(
+            await receive(
               value.metadata?.phone_number_id,
               'WhatsApp',
               message.id,
@@ -54,7 +53,7 @@ export function ingest(db, payload, accounts, productsFor) {
     if (payload.object === 'instagram') {
       for (const e of entry.messaging || []) {
         if (e.message && !e.message.is_echo && e.sender?.id !== entry.id)
-          receive(entry.id, 'Instagram', e.message.mid, e.message.text, e.sender?.id)
+          await receive(entry.id, 'Instagram', e.message.mid, e.message.text, e.sender?.id)
       }
     }
   }

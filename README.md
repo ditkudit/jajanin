@@ -2,7 +2,7 @@
 
 Lihat [panduan kirim update dan pemasangan otomatis di VM](deploy/README.md) untuk GitHub Actions, pengecekan rilis dan rollback.
 
-Aplikasi web untuk UMKM makanan, penyedia jasa dan pembeli. React dan Vite menyusun tampilan. Server Node.js menyimpan data di SQLite dan melayani aplikasi dari satu alamat. Tidak ada pembayaran atau potongan penjualan di aplikasi.
+Aplikasi web untuk UMKM makanan, penyedia jasa dan pembeli. React dan Vite menyusun tampilan. Server Node.js mendukung PostgreSQL dan SQLite, serta melayani aplikasi dari satu alamat. Tidak ada pembayaran atau potongan penjualan di aplikasi.
 
 ## Menjalankan di Windows
 
@@ -57,7 +57,7 @@ Periksa jumlah dan total Rp41.000. Simpan setelah benar. Untuk pembeli yang data
 - Angka awal ini tetap, ditambah porsi pesanan contoh yang diselesaikan selama tujuh hari terakhir dalam akun pembeli atau sesi demo yang sama. Omzet dihitung hanya dari transaksi selesai yang benar-benar dicatat.
 - Untuk lapak terdaftar, jumlah porsi memakai pesanan selesai selama 168 jam terakhir. Daftar kota menampilkan menu yang tersedia dan mengurutkan lapak berdasarkan penjualan menu yang tersedia. Istilah viral berarti laris dalam periode tersebut. Belum ada verifikasi keaslian transaksi, pengukuran pertumbuhan atau sinyal dari media sosial.
 - Untuk menonaktifkan katalog contoh, salin `.env.example` ke `.env`, setel `DEMO=0` lalu jalankan ulang server. Gunakan database terpisah untuk uji coba dan usaha sesungguhnya.
-- Database berada di `data/jajanin.sqlite`. Migrasi pertama membuat cadangan SQLite di folder yang sama bila tabel lama berisi lapak. Simpan juga cadangan eksternal yang terlindungi. Hentikan server sebelum menyalin folder data. Jangan unggah database atau `.env` ke repositori publik.
+- Tanpa konfigurasi PostgreSQL, aplikasi memakai `data/jajanin.sqlite`. Ikuti [panduan migrasi PostgreSQL](deploy/README.md#migrasi-postgresql) untuk memindahkan data. Saat PostgreSQL dipilih, server berhenti jika koneksi atau versi skema salah. Cek mesin yang aktif melalui `GET /api/health`. Simpan cadangan eksternal yang terlindungi. Jangan unggah database atau `.env` ke repositori publik.
 - Pesanan baru mengikuti akun pembeli. Cookie sesi berlaku 30 hari. Riwayat lama tetap terkait dengan sesi awal. Favorit dan kota disimpan di browser. Keranjang berlaku selama halaman tetap terbuka. Keluar dari akun penjual setelah menggunakan perangkat bersama. Kata sandi di-hash dengan scrypt. HPP dan detail pesanan penjual dibatasi menurut lapak, tetapi file SQLite di komputer tidak dienkripsi oleh aplikasi.
 
 ## Menerima pesan otomatis

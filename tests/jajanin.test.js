@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { createHmac } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import { sqliteQueries } from '../server/database.js'
 import { ingest } from '../server/webhook.js'
 import { calculate, extract } from '../src/domain.js'
-import { openApp } from '../server/app.js'
+import { testApp } from './database.mjs'
 
 const menu = [
   { id: 'a', name: 'Mie Ayam Bakso', aliases: ['mie ayam'] },
@@ -51,9 +52,13 @@ test('HPP per porsi, margin dan pembulatan harga', () => {
 })
 
 async function setup(t, env = {}) {
-  const server = createServer(openApp(':memory:', env))
+  const handle = await testApp(env)
+  const server = createServer(handle)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  t.after(() => server.close())
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve))
+    await handle.close()
+  })
   const endpoint = 'http://127.0.0.1:' + server.address().port + '/api/'
   return () => {
     let cookie = ''
@@ -65,6 +70,7 @@ async function setup(t, env = {}) {
       })
       if (res.headers.get('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0]
       const data = await res.json()
+      if (code === null) return res.status
       assert.equal(res.status, code, JSON.stringify(data).slice(0, 140))
       return data
     }
@@ -85,6 +91,36 @@ const credentials = {
   phone: '081234567890',
 }
 const prod = { name: 'Es Teh', category: 'Minuman', price: 6000 }
+
+test('Dua pesanan dan perubahan status bersamaan hanya diproses sekali', async (t) => {
+  const client = await setup(t, { DEMO: '0' })
+  const seller = client(),
+    buyer = client()
+  assert.deepEqual(await buyer('health'), {
+    ok: true,
+    database: process.env.TEST_DATABASE_URL ? 'postgres' : 'sqlite',
+  })
+  await seller('access', credentials)
+  await seller('product', prod)
+  await buyer('buyer', {
+    mode: 'register',
+    name: 'Citra',
+    phone: '081200003456',
+    password: 'contoh12345',
+  })
+  const {
+    products: [p],
+  } = await buyer('state')
+  const place = () => buyer('buy', { shop: p.shop, items: [{ id: p.id, price: p.price, qty: 1 }] }, null)
+  assert.deepEqual((await Promise.all([place(), place()])).sort(), [200, 409])
+  const { orders } = await buyer('state')
+  assert.equal(orders.length, 1)
+  const { id, code } = orders[0]
+  await seller('status', { id, code, status: 'Diproses' })
+  const finish = () => seller('status', { id, status: 'Selesai' }, null)
+  assert.deepEqual((await Promise.all([finish(), finish()])).sort(), [200, 400])
+  assert.equal((await buyer('receipt?id=' + id)).items.length, 1)
+})
 
 test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah selesai', async (t) => {
   const client = await setup(t, { DEMO: '0' })
@@ -253,7 +289,7 @@ test('Verifikasi webhook dan penolakan akun yang tidak terdaftar', async (t) => 
   assert.equal(await seller('meta?hub.mode=subscribe&hub.verify_token=token&hub.challenge=123'), 123)
 })
 
-test('Draf dari kedua saluran masuk satu kali per pesan', () => {
+test('Draf dari kedua saluran masuk satu kali per pesan', async () => {
   const db = new DatabaseSync(':memory:')
   db.exec(
     "CREATE TABLE shops(id TEXT,example INTEGER); INSERT INTO shops VALUES('shopA',0),('shopB',0);CREATE TABLE inbox(ref TEXT PRIMARY KEY,shop TEXT,channel TEXT,sender TEXT,body TEXT,parsed TEXT,created INTEGER)",
@@ -290,7 +326,7 @@ test('Draf dari kedua saluran masuk satu kali per pesan', () => {
       },
     ],
   }
-  for (const m of [wa, wa, ig, ig]) ingest(db, m, accounts, () => menu)
+  for (const m of [wa, wa, ig, ig]) await ingest(sqliteQueries(db), m, accounts, () => menu)
   const rows = db.prepare('SELECT * FROM inbox ORDER BY shop').all()
   assert.equal(rows.length, 2)
   assert.deepEqual(JSON.parse(rows[0].parsed), {
