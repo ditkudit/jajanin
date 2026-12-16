@@ -10,6 +10,7 @@ import {
 } from './checkout.js'
 import { check, str, num, profile, publicShop, authenticate, limiter, chat } from './market.js'
 import { openStore } from './database.js'
+import { chatEvents } from './chat-events.js'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { createHash, randomBytes, randomUUID, randomInt } from 'node:crypto'
@@ -105,6 +106,7 @@ export async function openApp(file, env = process.env, schema) {
   const scopeFor = (store, sid) => (store.example ? store.id + '@' + sid : store.id)
   const limit = limiter()
   const gps = locationChecks()
+  const events = chatEvents()
   let cleanup = 0
   async function handle(req, res) {
     const send = (value, code = 200, type = 'application/json', cache = 'no-store') => {
@@ -144,6 +146,7 @@ export async function openApp(file, env = process.env, schema) {
       const get = req.method === 'GET'
       if (pathname === '/api/meta') limit('meta:' + ip, 180)
       else limit('api:' + ip, 360)
+      if (pathname === '/api/chat/events') limit('streams:' + ip, 60)
       const large = ['/api/product', '/api/payment', '/api/payment-settings'].includes(pathname)
       if (!get && large) limit('upload:' + ip, 40)
       if (
@@ -208,7 +211,12 @@ export async function openApp(file, env = process.env, schema) {
         if (scope) changes.add('dash:' + scope)
         if (customer) changes.add('buyer:' + customer)
       }
-      let cookie
+      const sid = req.headers.cookie?.match(/(?:^|; *)jajan=([a-f0-9]{64})(?:;|$)/)?.[1]
+      const streaming = get && pathname === '/api/chat/events'
+      let cookie, notice
+      const announce = (audience, event) => {
+        notice = { audience, event }
+      }
       const result = await database.transaction(async (db) => {
         const { run, one, all } = db
         const now = Date.now()
@@ -216,12 +224,12 @@ export async function openApp(file, env = process.env, schema) {
           await run('DELETE FROM sessions WHERE expires<=?', now)
           cleanup = now + 3600000
         }
-        const sid = req.headers.cookie?.match(/(?:^|; *)jajan=([a-f0-9]{64})(?:;|$)/)?.[1]
         // Reject legacy sessions that still carry both roles.
         const session =
           sid &&
           (await one(
-            'SELECT owner,buyer,guest FROM sessions WHERE id=? AND expires>? AND (owner IS NULL OR buyer IS NULL)',
+            'SELECT owner,buyer,guest,expires FROM sessions WHERE id=? AND expires>? AND (owner IS NULL OR buyer IS NULL)' +
+              (streaming ? db.lock : ''),
             sid,
             now,
           ))
@@ -277,6 +285,14 @@ export async function openApp(file, env = process.env, schema) {
             ) && !get,
           ))
         const scope = owner && scopeFor(owner, visitor)
+        if (streaming) {
+          check(buyer || (owner && !owner.example), 'Masuk untuk membuka chat.', 401)
+          return {
+            sid,
+            audience: buyer ? 'buyer:' + buyer.id : 'dash:' + scope,
+            expires: session.expires,
+          }
+        }
         if (route === 'GET /api/photo') {
           const product = await one(
             'SELECT p.photo,p.available FROM products p JOIN shops s ON s.id=p.shop WHERE p.id=? AND s.example=0 AND (p.available=1 OR p.shop=?)',
@@ -399,8 +415,8 @@ export async function openApp(file, env = process.env, schema) {
           check(shop, 'Struk tidak tersedia.', 404)
           return { ...parseOrder(details), shop }
         }
-        if (pathname === '/api/chat')
-          return chat({ db, scope, buyer, route, b, query: searchParams, limit, ip, touch })
+        if (pathname === '/api/chat' || route === 'POST /api/chat/typing')
+          return chat({ db, scope, buyer, route, b, query: searchParams, limit, ip, touch, announce })
         if (owner && !get && ['/api/profile', '/api/product'].includes(pathname)) {
           limit('catalog:' + owner.id, 30)
           changes.add('catalog')
@@ -726,6 +742,8 @@ export async function openApp(file, env = process.env, schema) {
         }
         check(false, 'Tidak ditemukan.', 404)
       })
+      // No database connection stays open for a stream. Publish only after commit.
+      if (streaming) return events.subscribe(result, ip, res)
       if (get && pathname === '/api/photo') {
         return send(
           Buffer.from(result.photo.slice(23), 'base64'),
@@ -735,7 +753,15 @@ export async function openApp(file, env = process.env, schema) {
         )
       }
       versions.commit(changes)
-      if (cookie) res.setHeader('Set-Cookie', cookie)
+      if (cookie) {
+        if (sid) events.revoke(sid)
+        res.setHeader('Set-Cookie', cookie)
+      }
+      if (notice) {
+        for (const key of notice.audience) events.publish(key, notice.event)
+      } else if (!get && ['/api/status', '/api/cancel', '/api/buy'].includes(pathname)) {
+        for (const key of changes) events.publish(key, { type: 'order', order: result.id || b.id })
+      }
       return send(result)
     } catch (e) {
       const status = e.status || (e instanceof SyntaxError ? 400 : 500)
@@ -744,7 +770,9 @@ export async function openApp(file, env = process.env, schema) {
       send({ error: e.status ? e.message : 'Permintaan gagal diproses. Silakan coba lagi.' }, status)
     }
   }
+  handle.stopStreams = events.stop
   handle.close = () => {
+    events.stop()
     gps.close()
     return database.close()
   }

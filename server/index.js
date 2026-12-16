@@ -28,4 +28,7 @@ server.listen(port, '127.0.0.1', () => {
 })
 
 for (const signal of ['SIGTERM', 'SIGINT'])
-  process.once(signal, () => server.close(() => handle.close()))
+  process.once(signal, () => {
+    handle.stopStreams()
+    server.close(() => handle.close())
+  })
