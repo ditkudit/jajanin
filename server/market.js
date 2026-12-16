@@ -128,13 +128,12 @@ export async function authenticate({ b, db, limit, ip, buyer }) {
   if (!buyer) check(/^[a-z0-9._-]{3,36}$/.test(login), 'Nama pengguna minimal 3 karakter tanpa spasi.')
   limit('identity:' + login, 8)
   const password = str(b.password, 128, true)
-  const found = db
-    .prepare(
-      buyer
-        ? 'SELECT id,password FROM buyers WHERE phone=?'
-        : 'SELECT id,password FROM shops WHERE username=?',
-    )
-    .get(login)
+  const found = await db.one(
+    buyer
+      ? 'SELECT id,password FROM buyers WHERE phone=?'
+      : 'SELECT id,password FROM shops WHERE username=?',
+    login,
+  )
   if (b.mode === 'login') {
     const key = await derive(password, found?.id || 'missing', 64)
     check(
@@ -150,33 +149,35 @@ export async function authenticate({ b, db, limit, ip, buyer }) {
   const id = randomUUID()
   const key = (await derive(password, id, 64)).toString('hex')
   const sql = buyer
-    ? 'INSERT OR IGNORE INTO buyers(id,name,phone,password) VALUES(?,?,?,?)'
-    : 'INSERT OR IGNORE INTO shops(id,name,city,area,phone,province,kind,address,lat,lng,about,hours,username,password) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+    ? 'INSERT INTO buyers(id,name,phone,password) VALUES(?,?,?,?)'
+    : 'INSERT INTO shops(id,name,city,area,phone,province,kind,address,lat,lng,about,hours,username,password) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
   check(
-    db.prepare(sql).run(id, ...fields, key).changes,
+    await db.run(sql + ' ON CONFLICT DO NOTHING', id, ...fields, key),
     'Akun tidak dapat dibuat. Coba masuk jika sudah terdaftar.',
   )
   return id
 }
 
-export function chat({ db, scope, buyer, route, b, query, limit, ip }) {
+export async function chat({ db, scope, buyer, route, b, query, limit, ip }) {
   const read = route === 'GET /api/chat'
   const side = read ? query.get('side') : b.side
   const orderId = str(read ? query.get('order') : b.order, 64, true)
   check(side === 'buyer' || side === 'seller')
-  const row = db.prepare('SELECT scope,customer,status FROM orders WHERE id=?').get(orderId)
+  const row = await db.one(
+    'SELECT scope,customer,status FROM orders WHERE id=?' + (read ? '' : db.lock),
+    orderId,
+  )
   check(
     row?.customer && (side === 'buyer' ? buyer?.id === row.customer : scope === row.scope),
     'Percakapan tidak tersedia.',
     403,
   )
   if (read) {
-    return db
-      .prepare('SELECT id,side,body,created FROM messages WHERE orderId=? ORDER BY id')
-      .all(orderId)
+    return db.all('SELECT id,side,body,created FROM messages WHERE orderId=? ORDER BY id', orderId)
   }
   if (b.seen) {
-    db.prepare('UPDATE messages SET seen=1 WHERE orderId=? AND side<>? AND id<=?').run(
+    await db.run(
+      'UPDATE messages SET seen=1 WHERE orderId=? AND side<>? AND id<=?',
       orderId,
       side,
       num(b.seen, 1),
@@ -187,10 +188,11 @@ export function chat({ db, scope, buyer, route, b, query, limit, ip }) {
   limit('chat:' + side + ':' + orderId, 15)
   check(!['Batal', 'Selesai'].includes(row.status), 'Percakapan sudah ditutup.')
   check(
-    db.prepare('SELECT count(*) n FROM messages WHERE orderId=?').get(orderId).n < 300,
+    (await db.one('SELECT count(*) n FROM messages WHERE orderId=?', orderId)).n < 300,
     'Batas pesan tercapai.',
   )
-  db.prepare('INSERT INTO messages(orderId,side,body,created) VALUES(?,?,?,?)').run(
+  await db.run(
+    'INSERT INTO messages(orderId,side,body,created) VALUES(?,?,?,?)',
     orderId,
     side,
     str(b.body, 800, true),
