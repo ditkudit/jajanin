@@ -68,7 +68,12 @@ export function openApp(file, env = process.env) {
     try {
       const { pathname, searchParams } = new URL(req.url, 'http://localhost')
       if (!pathname.startsWith('/api/')) {
-        const path = pagePath(pathname) ? '/index.html' : pathname
+        const page = pagePath(pathname)
+        if (page && pathname.startsWith('/lapak')) {
+          res.setHeader('Location', page)
+          return send('', 308, 'text/plain')
+        }
+        const path = !page ? pathname : page.startsWith('/mitra') ? '/mitra.html' : '/index.html'
         check(
           /^\/[a-zA-Z0-9_./-]+$/.test(path) && !path.includes('..') && types[extname(path)],
           'Tidak ditemukan',
@@ -178,6 +183,29 @@ export function openApp(file, env = process.env) {
       const owner = session?.owner && shopById(session.owner)
       const scope = owner && scopeFor(owner, visitor)
       const route = req.method + ' ' + pathname
+      if (route === 'GET /api/mitra') {
+        if (!session) renew()
+        if (!owner) {
+          const shops =
+            buyer || env.DEMO === '0'
+              ? []
+              : all('SELECT id,name,city,example FROM shops WHERE example=1')
+          return send({ buyer: !!buyer, owner: null, shops })
+        }
+        const sold = new Map()
+        for (const row of all(
+          "SELECT items FROM orders WHERE scope=? AND status='Selesai' AND finished>=?",
+          scope,
+          now - 7 * day,
+        )) {
+          for (const item of JSON.parse(row.items))
+            sold.set(item.id, (sold.get(item.id) || 0) + item.qty)
+        }
+        const products = productsFor(owner.id)
+          .map((p) => ({ ...p, sold: p.base + (sold.get(p.id) || 0) }))
+          .sort((a, b) => b.sold - a.sold)
+        return send({ owner, products })
+      }
       if (route === 'GET /api/state') {
         if (!session) renew()
         const shops = all(
@@ -192,7 +220,7 @@ export function openApp(file, env = process.env) {
         )) {
           for (const { id, qty } of JSON.parse(row.items)) sales[id] = (sales[id] || 0) + qty
         }
-        const products = all('SELECT * FROM products WHERE available=1 OR shop=?', owner?.id || '')
+        const products = all('SELECT * FROM products WHERE available=1')
           .filter((p) => shops.some((s) => s.id === p.shop))
           .map(({ base, keywords, ...p }) => ({
             ...p,

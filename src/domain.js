@@ -6,15 +6,15 @@ export const pages = {
   '/favorit': { page: 'Favorit' },
   '/pesanan': { page: 'Pesanan' },
   '/akun': { page: 'Akun pembeli' },
-  '/lapak': { page: 'Lapak Saya', tab: 'Pesanan' },
-  '/lapak/laporan': { page: 'Lapak Saya', tab: 'Laporan' },
-  '/lapak/chat': { page: 'Lapak Saya', tab: 'Chat masuk' },
-  '/lapak/katalog': { page: 'Lapak Saya', tab: 'Katalog' },
-  '/lapak/hpp': { page: 'Lapak Saya', tab: 'Kalkulator HPP' },
+  '/mitra': { page: 'Jajanin Mitra', tab: 'Pesanan' },
+  '/mitra/laporan': { page: 'Jajanin Mitra', tab: 'Laporan' },
+  '/mitra/chat': { page: 'Jajanin Mitra', tab: 'Chat masuk' },
+  '/mitra/katalog': { page: 'Jajanin Mitra', tab: 'Katalog' },
+  '/mitra/hpp': { page: 'Jajanin Mitra', tab: 'Kalkulator HPP' },
 }
 
 export function pagePath(pathname) {
-  const path = pathname.replace(/\/$/, '') || '/'
+  const path = pathname.replace(/^\/lapak(?=\/|$)/, '/mitra').replace(/\/$/, '') || '/'
   return Object.hasOwn(pages, path) ? path : null
 }
 
