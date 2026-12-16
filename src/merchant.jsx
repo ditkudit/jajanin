@@ -18,7 +18,7 @@ import {
   ArrowRight,
   MessageCircle,
 } from 'lucide-react'
-import { Modal, api, Empty, useAction, Order, Chat, Quantities, pick, ItemImg } from './common'
+import { Modal, api, Empty, useAction, Order, Chat, Quantities, pick, ItemImg, Wordmark } from './common'
 import { extract, price, total, calculate, categories, services } from './domain'
 
 export function Access({ data, done }) {
@@ -109,9 +109,9 @@ export function Access({ data, done }) {
 
 export function MitraBrand() {
   return (
-    <a className="brand partnerBrand" href="/mitra">
-      <span className="brandIcon" aria-hidden="true" />
-      Jajanin <small>Mitra</small>
+    <a className="brand partnerBrand" href="/mitra" aria-label="Jajanin Mitra">
+      <Wordmark compact />
+      <small>Mitra</small>
     </a>
   )
 }

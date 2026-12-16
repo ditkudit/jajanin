@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, Check } from 'lucide-react'
 import { pages, pagePath } from './domain'
-import { watchSession, api, Empty } from './common'
+import { watchSession, api, Empty, BrandLoading } from './common'
 import { SwitchRole } from './market'
 import { Merchant, Access, MitraBrand } from './merchant'
 import '@fontsource-variable/nunito'
@@ -78,12 +78,7 @@ function Portal() {
         </button>
       </Empty>
     )
-  if (!data)
-    return (
-      <div className="loading">
-        <img width="56" src="/logo.svg" alt="Memuat Jajanin Mitra" />
-      </div>
-    )
+  if (!data) return <BrandLoading mitra />
   if (!data.owner)
     return (
       <main className="partnerLogin">

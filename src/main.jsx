@@ -34,6 +34,8 @@ import {
 } from 'lucide-react'
 import {
   api,
+  BrandLoading,
+  Wordmark,
   watchSession,
   Empty,
   Sticker,
@@ -159,12 +161,7 @@ function App() {
         </button>
       </Empty>
     )
-  if (!data)
-    return (
-      <div className="loading">
-        <img width="56" src="/logo.svg" alt="Memuat Jajanin" />
-      </div>
-    )
+  if (!data) return <BrandLoading />
   const cities = [...new Set(data.shops.map((s) => s.city))]
   const current = city || (cities.includes('Bandung') ? 'Bandung' : cities[0] || 'Bandung')
   const local = data.shops.filter((s) => s.city === current && s.kind === kind)
@@ -213,9 +210,8 @@ function App() {
     <>
       <header>
         <div className="container topbar">
-          <button className="brand" onClick={() => go(home)}>
-            <span className="brandIcon" aria-hidden="true" />
-            Jajanin
+          <button className="brand" aria-label="Jajanin" onClick={() => go(home)}>
+            <Wordmark />
           </button>
           <span className="divider" />
           <button

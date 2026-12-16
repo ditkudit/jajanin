@@ -42,6 +42,14 @@ const shot = async (name) => {
   await p.waitForTimeout(800)
   await p.screenshot({ path: '.work/' + name + '.png' })
 }
+async function checkBrand(tagline) {
+  const mark = p.locator('.brand .wordmark')
+  await mark.waitFor()
+  await p.waitForFunction(() => document.querySelector('.brand .wordmark')?.getBBox().width > 600)
+  const box = await mark.boundingBox()
+  assert.ok(box.width >= 90 && Math.abs(box.height / box.width - 172 / 612) < 0.01)
+  assert.equal(await mark.locator('.wordmarkTagline').isVisible(), tagline)
+}
 async function checkProductMotion() {
   const cards = p.locator('.card')
   const delay = await cards.evaluateAll((nodes) =>
@@ -83,6 +91,7 @@ try {
     await p.goto(url, { waitUntil: 'load' })
     await p.locator('.card').first().waitFor()
     await shot('p' + width)
+    await checkBrand(width > 820)
     if (width === 390) await checkProductMotion()
     assert.ok(
       await p.evaluate(
@@ -126,6 +135,7 @@ try {
   await p.goto(url + '/lapak/katalog')
   await p.waitForURL(url + '/mitra/katalog')
   await shot('mitra-login-mobile')
+  await checkBrand(false)
   await p.getByRole('button', { name: 'Masuk ke lapak' }).waitFor()
   assert.equal((await p.request.get(url + '/tidak-ada')).status(), 404)
   await link('Ke Jajanin')
@@ -198,6 +208,7 @@ try {
   await click('Selesaikan')
   await p.locator('.order .Selesai').waitFor()
   await shot('lapak')
+  await checkBrand(false)
   await link('Laporan')
   await p.waitForURL(url + '/mitra/laporan')
   await p.reload()
@@ -327,6 +338,7 @@ try {
   await link('Laporan')
   await click('Mingguan')
   await shot('report-mobile')
+  await checkBrand(false)
   assert.equal(await p.getByRole('button', { name: 'Lihat contoh grafik' }).count(), 0)
   assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth))
   await click('Struk')

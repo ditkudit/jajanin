@@ -24,12 +24,12 @@
 .partnerBrand {
   display: flex;
   align-items: center;
-  font-size: 27px;
-  gap: 4px;
+  gap: 10px;
   white-space: nowrap;
 }
-.partnerBrand .brandIcon {
-  width: 34px;
+.partnerBrand .wordmark {
+  width: 124px;
+  transform: translateY(6%);
 }
 .partnerBrand small {
   background: var(--soft);
@@ -37,8 +37,6 @@
   font: 800 12px/1.2 var(--round);
   padding: 5px 9px;
   border-radius: 7px;
-  letter-spacing: 0;
-  margin-left: 5px;
 }
 .partnerNav,
 .partnerLinks {
@@ -66,7 +64,8 @@
 .partnerLinks > *:hover {
   background: #f8f7f2;
 }
-.partnerSide svg {
+.partnerNav svg,
+.partnerLinks svg {
   width: 20px;
   height: 20px;
 }
@@ -389,8 +388,8 @@
   .partnerSide {
     padding-inline: 10px;
   }
-  .partnerBrand {
-    font-size: 24px;
+  .partnerBrand .wordmark {
+    width: 113px;
   }
   .analytics {
     grid-template-columns: minmax(0, 1fr);
@@ -553,8 +552,8 @@
     font-size: 12px;
     gap: 4px;
   }
-  .partnerBrand .brandIcon {
-    width: 28px;
+  .partnerBrand .wordmark {
+    width: clamp(92px, 27vw, 110px);
   }
   .salesList .saleRow {
     padding-inline: 0;

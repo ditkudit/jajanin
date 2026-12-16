@@ -2,6 +2,27 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Minus, Plus, X, Store, ShoppingBag, Check, MessageCircle } from 'lucide-react'
 import { price, total } from './domain'
 
+export function Wordmark({ compact = false }) {
+  return (
+    <svg className="wordmark" viewBox="94 42 612 172" fill="currentColor" aria-hidden="true">
+      <use href="/jajanin.svg#wordmark" />
+      {!compact && <use className="wordmarkTagline" href="/jajanin.svg#tagline" />}
+    </svg>
+  )
+}
+
+export function BrandLoading({ mitra = false }) {
+  return (
+    <div
+      className="loading"
+      role="status"
+      aria-label={mitra ? 'Memuat Jajanin Mitra' : 'Memuat Jajanin'}
+    >
+      <Wordmark />
+    </div>
+  )
+}
+
 export async function api(path, body) {
   const res = await fetch(
     '/api/' + path,
