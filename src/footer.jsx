@@ -7,10 +7,10 @@ const guides = {
     title: 'Cara pesan',
     steps: [
       'Pilih lokasi, lalu buka lapak makanan atau jasa yang kamu inginkan.',
-      'Pilih item dan jumlahnya. Masuk atau daftar sebagai pembeli, lalu periksa dan kirim pesanan.',
+      'Pilih item dan jumlahnya. Masuk atau daftar sebagai pembeli, lalu aktifkan GPS. Untuk lapak terdaftar, jarak maksimal 30 km. Pilih layanan dan metode pembayaran.',
       'Untuk pesanan pertama di lapak itu, buka Pesanan dan kirim kode lewat WhatsApp dari nomor yang kamu daftarkan.',
     ],
-    note: 'Sepakati pembayaran, pengambilan, atau jadwal layanan langsung dengan pelapak. Jajanin tidak memproses pembayaran.',
+    note: 'Bayar COD saat serah terima. Untuk QRIS atau transfer bank, bayar langsung ke lapak dan pilih Saya sudah bayar. Lapak memeriksa dana sebelum memproses pesanan.',
   },
   ranking: {
     title: 'Tentang peringkat',

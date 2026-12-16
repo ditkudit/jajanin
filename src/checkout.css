@@ -1,0 +1,171 @@
+.checkoutFlow .link,
+.orderPayment .link {
+  align-self: flex-start;
+}
+.checkoutSubmit {
+  position: sticky;
+  bottom: 0;
+  background: #fff;
+  padding: 10px 0;
+  box-shadow: 0 -8px 12px -6px #fff;
+}
+.checkoutSubmit button {
+  width: 100%;
+}
+.checkoutFlow :is(input, textarea, button) {
+  scroll-margin-block: 65px;
+}
+.checkoutFlow .fixPanel {
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--soft);
+  color: var(--accent-text, #873615);
+}
+.fixPanel p {
+  font-size: 13px;
+  color: inherit;
+}
+.fixPanel strong,
+.checkoutGroup,
+.orderPayment {
+  overflow-wrap: anywhere;
+}
+.fixPanel .circle {
+  background: white;
+  flex-shrink: 0;
+}
+.checkoutGroup,
+.paymentDestination,
+.orderPayment {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.checkoutFlow h3 {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.fulfillChoices {
+  display: flex;
+  gap: 8px;
+}
+.fulfillChoices button,
+.payChoices button {
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  min-height: 46px;
+  text-align: left;
+}
+.fulfillChoices button {
+  flex: 1;
+}
+.payChoices {
+  display: grid;
+  gap: 7px;
+}
+.checkoutFlow button[aria-pressed='true'] {
+  color: var(--accent-text, #97350d);
+  border-color: var(--accent);
+  background: var(--soft);
+}
+.paymentDestination,
+.orderPayment {
+  background: #faf8f4;
+  padding: 14px;
+  border-radius: 14px;
+  font-size: 14px;
+}
+.paymentDestination strong {
+  font-size: 19px;
+  user-select: all;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.qrView,
+.payPreview,
+.proofView {
+  display: block;
+  width: auto;
+  height: auto;
+  margin: auto;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+}
+.qrView {
+  max-height: 360px;
+}
+.payPreview {
+  max-height: 160px;
+}
+.photoChoice,
+.checkoutFlow .checkDelivery {
+  flex-direction: row;
+  align-items: center;
+  cursor: pointer;
+  font-size: 14px;
+}
+.checkDelivery input {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--accent);
+  margin: 0;
+}
+.photoChoice {
+  position: relative;
+  justify-content: center;
+  color: var(--deep);
+  border: 1px dashed var(--accent-border, #f19571);
+  border-radius: 12px;
+  min-height: 46px;
+}
+.photoChoice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  height: 100%;
+}
+.photoChoice:focus-within {
+  outline: 2px solid var(--accent);
+}
+.paymentSettings {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.orderPayment {
+  margin-bottom: 14px;
+  gap: 8px;
+}
+.orderPayment .row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.orderPayment svg {
+  color: var(--deep);
+}
+.orderPayment span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.orderPayment p {
+  margin: 0;
+}
+.orderPayment .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+@media (max-width: 500px) {
+  .fulfillChoices button {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .checkoutFlow .fixPanel {
+    padding: 11px;
+  }
+}

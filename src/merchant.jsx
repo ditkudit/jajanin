@@ -1,7 +1,16 @@
+import {
+  PaymentSettings,
+  PaymentDialog,
+  ReceiveCash,
+  CheckoutDetails,
+  canProcess,
+  canCancel,
+} from './checkout'
 import { ShopFields, EditShop, Verify, ThreadButton, Conversation } from './market'
 import { Reports, ReceiptButton, Receipt } from './reports'
 import React, { useState, useEffect } from 'react'
 import {
+  Banknote,
   Plus,
   ChartColumn,
   LockKeyhole,
@@ -257,6 +266,15 @@ export function Merchant({ data, go, refresh, notify, section }) {
             </div>
           </div>
         )}
+        {tab === 'Pesanan' && !shop.example && (
+          <button className="link paymentSettings" onClick={() => show({ type: 'paymentSettings' })}>
+            <Banknote size={18} />
+            Atur pembayaran & layanan
+          </button>
+        )}
+        {modal?.type === 'paymentSettings' && <PaymentSettings {...{ close, after, service }} />}
+        {modal?.type === 'payment' && <PaymentDialog seller id={modal.id} {...{ close, after }} />}
+        {modal?.type === 'cash' && <ReceiveCash order={modal.order} {...{ after, close }} />}
         {error}
         {tab === 'Laporan' && (
           <Reports
@@ -284,7 +302,11 @@ export function Merchant({ data, go, refresh, notify, section }) {
             {shown.length ? (
               <div className="orderGrid">
                 {shown.map((o) => (
-                  <Order key={o.id} order={o}>
+                  <Order
+                    key={o.id}
+                    order={o}
+                    confirmation={<CheckoutDetails seller order={o} shop={shop} show={show} />}
+                  >
                     <div className="row wrap">
                       {o.status === 'Selesai' && (
                         <ReceiptButton open={() => show({ type: 'receipt', id: o.id })} />
@@ -307,28 +329,37 @@ export function Merchant({ data, go, refresh, notify, section }) {
 
                       {['Baru', 'Diproses'].includes(o.status) && (
                         <>
-                          <button
-                            disabled={busy}
-                            className="link"
-                            onClick={() => show({ type: 'cancel', order: o })}
-                          >
-                            Batalkan
-                          </button>
-                          <button
-                            disabled={busy}
-                            className="primary small"
-                            onClick={() =>
-                              o.pending
-                                ? show({ type: 'verify', order: o })
-                                : update(
-                                    'status',
-                                    { id: o.id, status: o.status === 'Baru' ? 'Diproses' : 'Selesai' },
-                                    'Status diperbarui',
-                                  )
-                            }
-                          >
-                            {o.pending ? 'Cek kode' : o.status === 'Baru' ? 'Proses' : 'Selesaikan'}
-                          </button>
+                          {canCancel(o) && (
+                            <button
+                              disabled={busy}
+                              className="link"
+                              onClick={() => show({ type: 'cancel', order: o })}
+                            >
+                              Batalkan
+                            </button>
+                          )}
+                          {canProcess(o) && (
+                            <button
+                              disabled={busy}
+                              className="primary small"
+                              onClick={() =>
+                                o.pending
+                                  ? show({ type: 'verify', order: o })
+                                  : o.status === 'Diproses' && o.method === 'COD'
+                                    ? show({ type: 'cash', order: o })
+                                    : update(
+                                        'status',
+                                        {
+                                          id: o.id,
+                                          status: o.status === 'Baru' ? 'Diproses' : 'Selesai',
+                                        },
+                                        'Status diperbarui',
+                                      )
+                              }
+                            >
+                              {o.pending ? 'Cek kode' : o.status === 'Baru' ? 'Proses' : 'Selesaikan'}
+                            </button>
+                          )}
                         </>
                       )}
                     </div>

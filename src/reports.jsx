@@ -343,6 +343,11 @@ function Slip({ order }) {
           {dateLabel(stamp)} · {stamp.slice(11, 19)} {zone.label} · {order.channel}
         </div>
         <div>Pembeli · {order.name}</div>
+        {order.method && (
+          <div>
+            Pembayaran · {order.method === 'Bank' ? 'Transfer bank' : order.method} · Dikonfirmasi lapak
+          </div>
+        )}
       </div>
       {order.items.map((i) => (
         <div className="spread slipLine" key={i.id}>

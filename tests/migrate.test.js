@@ -101,6 +101,8 @@ test(
       sessions: 1,
       orders: 3,
       buyer_cancellations: 1,
+      shop_checkout: 0,
+      order_checkout: 0,
       receipt_shops: 1,
       confirmations: 1,
       messages: 1,

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { createHmac } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import { readFileSync } from 'node:fs'
+import { meters } from '../server/checkout.js'
 import { sqliteQueries } from '../server/database.js'
 import { ingest } from '../server/webhook.js'
 import { calculate, extract } from '../src/domain.js'
@@ -90,7 +92,157 @@ const credentials = {
   password: 'sangataman',
   phone: '081234567890',
 }
+const locationAtShop = (shop) => ({
+  shop,
+  position: { lat: credentials.lat, lng: credentials.lng, accuracy: 18, timestamp: Date.now() },
+})
+async function pickup(buyer, shop) {
+  const { ticket } = await buyer('location', locationAtShop(shop))
+  return { ticket, method: 'COD', fulfillment: 'pickup' }
+}
 const prod = { name: 'Es Teh', category: 'Minuman', price: 6000 }
+
+async function checkoutFixture(t) {
+  const client = await setup(t, { DEMO: '0' })
+  const seller = client(),
+    buyer = client(),
+    other = client()
+  await seller('access', credentials)
+  await seller('product', prod)
+  await buyer('buyer', {
+    mode: 'register',
+    phone: '081200003456',
+    name: 'Citra',
+    password: 'contoh12345',
+  })
+  const {
+    products: [p],
+  } = await buyer('state')
+  return {
+    seller,
+    buyer,
+    other,
+    shop: p.shop,
+    request: {
+      shop: p.shop,
+      confirmed: true,
+      fulfillment: 'pickup',
+      method: 'COD',
+      items: [{ id: p.id, price: p.price, qty: 1 }],
+    },
+  }
+}
+test('Batas 30 km, posisi GPS segar, akurasi, perubahan lokasi, sesi dan masa berlaku', async (t) => {
+  const { seller, buyer, other, shop, request } = await checkoutFixture(t)
+  const here = locationAtShop(shop)
+  const at = (position, code) =>
+    buyer('location', { shop, position: { ...here.position, ...position } }, code)
+  assert.ok(
+    Math.abs(meters({ lat: 0, lng: 0 }, { lat: 0, lng: ((30 / 6371) * 180) / Math.PI }) - 30000) < 0.01,
+  )
+  await other('location', here, 401)
+  await buyer('buy', request, 409)
+  await at({ lat: -6.63 }, 403)
+  assert.match((await at({}, 403)).error, /Perpindahan/)
+  await at({ accuracy: 201 }, 400)
+  await at({ timestamp: Date.now() - 62000 }, 400)
+  await at({ timestamp: Date.now() + 12000 }, 400)
+  await at({ lat: null }, 400)
+  const old = await at({ lat: -6.631 }, 200)
+  await at({}, 403)
+  await buyer('buy', { ...request, ticket: old.ticket }, 409)
+  const { ticket } = await at({ lat: -6.631 }, 200)
+  await other('buyer', {
+    mode: 'register',
+    phone: '081200003457',
+    name: 'Lain',
+    password: 'contoh12345',
+  })
+  await other('buy', { ...request, ticket }, 409)
+  await buyer('buy', { ...request, ticket, method: 'Bank' }, 400)
+  await buyer('buy', { ...request, ticket, fulfillment: 'delivery', address: 'Jalan Mawar' }, 400)
+  const later = Date.now() + 121000
+  t.mock.method(Date, 'now', () => later)
+  await buyer('buy', { ...request, ticket }, 409)
+  assert.equal((await seller('dashboard')).orders.length, 0)
+})
+
+test('Perubahan tujuan pembayaran atau pin mewajibkan cek ulang sebelum pesanan tercatat', async (t) => {
+  const { seller, buyer, request, shop } = await checkoutFixture(t)
+  const fix = await pickup(buyer, shop)
+  await seller('payment-settings', {
+    password: credentials.password,
+    bank: { name: 'Bank Uji', number: '00012121', holder: 'Siti' },
+  })
+  await buyer('buy', { ...request, ...fix }, 409)
+  const fresh = await pickup(buyer, shop)
+  await seller('profile', { ...credentials, lat: -7.5 })
+  await buyer('buy', { ...request, ...fresh }, 403)
+  assert.equal((await seller('dashboard')).orders.length, 0)
+})
+
+test('QRIS per lapak, persetujuan dana, verifikasi pemilik dan privasi pengantaran', async (t) => {
+  const { seller, buyer, other, shop, request } = await checkoutFixture(t)
+  const qris = 'data:image/webp;base64,' + readFileSync('public/food/34.webp').toString('base64')
+  const settings = {
+    password: credentials.password,
+    delivery: true,
+    qris,
+    bank: { name: 'Bank Uji', number: '000999121', holder: 'Siti' },
+  }
+  await other('access', { ...credentials, username: 'lain' })
+  await buyer('payment-settings', settings, 403)
+  await seller('payment-settings', { ...settings, password: 'tidakbenar' }, 401)
+  await seller('payment-settings', { ...settings, qris: 'data:image/svg+xml;base64,AAAA' }, 400)
+  await seller('payment-settings', settings)
+  const fix = await buyer('location', locationAtShop(shop))
+  assert.equal(fix.qris, qris)
+  const order = {
+    ...request,
+    ticket: fix.ticket,
+    method: 'QRIS',
+    fulfillment: 'delivery',
+    address: 'Jalan Coba 12',
+    paystate: 'paid',
+  }
+  await buyer('buy', { ...order, address: '' }, 400)
+  const { id } = await buyer('buy', order)
+  const read = 'payment?id=' + id
+  const dashboard = async () => (await seller('dashboard')).orders[0]
+  const fresh = await dashboard()
+  assert.equal(fresh.paystate, 'unpaid')
+  assert.equal(fresh.lat, credentials.lat)
+  assert.equal(fresh.address, order.address)
+  assert.equal((await other('dashboard')).orders.length, 0)
+  await other(read, undefined, 404)
+  await seller('payment-settings', { password: credentials.password, delivery: false })
+  assert.equal((await buyer(read)).destination, qris)
+  const code = (await buyer('state')).orders[0].code
+  const process = { id, status: 'Diproses', code }
+  await seller('status', process, 409)
+  await buyer('payment', { id, action: 'report', proof: 'bad' }, 400)
+  await buyer('payment', { id, action: 'report' })
+  await seller('status', process, 409)
+  await buyer('cancel', { id, reason: 'Jadwal saya berubah' }, 409)
+  const { reported } = await seller(read)
+  await buyer('payment', { id, action: 'approve', reported }, 403)
+  await other('payment', { id, action: 'approve', reported }, 404)
+  await seller('payment', { id, action: 'reject', reported })
+  await buyer('payment', { id, action: 'report', proof: qris })
+  const review = await seller(read)
+  assert.equal(review.proof, qris)
+  assert.ok(!Object.hasOwn(await dashboard(), 'proof'))
+  await seller('payment', { id, action: 'approve', reported: reported - 1 }, 409)
+  const approve = () => seller('payment', { id, action: 'approve', reported: review.reported }, null)
+  assert.deepEqual((await Promise.all([approve(), approve()])).sort(), [200, 409])
+  await seller('status', { id, status: 'Batal' }, 409)
+  assert.equal((await dashboard()).pending, 1)
+  await seller('status', process)
+  await seller('status', { id, status: 'Selesai' })
+  assert.equal((await dashboard()).lat, null)
+  assert.equal((await dashboard()).address, null)
+  assert.equal((await buyer('receipt?id=' + id)).method, 'QRIS')
+})
 
 test('Dua pesanan dan perubahan status bersamaan hanya diproses sekali', async (t) => {
   const client = await setup(t, { DEMO: '0' })
@@ -111,14 +263,19 @@ test('Dua pesanan dan perubahan status bersamaan hanya diproses sekali', async (
   const {
     products: [p],
   } = await buyer('state')
+  const fix = await pickup(buyer, p.shop)
   const place = () =>
-    buyer('buy', { confirmed: true, shop: p.shop, items: [{ id: p.id, price: p.price, qty: 1 }] }, null)
+    buyer(
+      'buy',
+      { ...fix, confirmed: true, shop: p.shop, items: [{ id: p.id, price: p.price, qty: 1 }] },
+      null,
+    )
   assert.deepEqual((await Promise.all([place(), place()])).sort(), [200, 409])
   const { orders } = await buyer('state')
   assert.equal(orders.length, 1)
   const { id, code } = orders[0]
   await seller('status', { id, code, status: 'Diproses' })
-  const finish = () => seller('status', { id, status: 'Selesai' }, null)
+  const finish = () => seller('status', { id, status: 'Selesai', received: true }, null)
   assert.deepEqual((await Promise.all([finish(), finish()])).sort(), [200, 400])
   assert.equal((await buyer('receipt?id=' + id)).items.length, 1)
 })
@@ -139,11 +296,17 @@ test('Jeda per lapak hanya untuk pembatalan pembeli dan berakhir setelah 15 meni
     password: 'contoh12345',
   })
   const { products } = await buyer('state')
-  const place = (name, code = 200) => {
+  const place = async (name, code = 200) => {
     const p = products.find((i) => i.name === name)
     return buyer(
       'buy',
-      { confirmed: true, shop: p.shop, items: [{ id: p.id, price: p.price, qty: 1 }], note: 'Tanpa es' },
+      {
+        ...(await pickup(buyer, p.shop)),
+        confirmed: true,
+        shop: p.shop,
+        items: [{ id: p.id, price: p.price, qty: 1 }],
+        note: 'Tanpa es',
+      },
       code,
     )
   }
@@ -193,7 +356,12 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   await buyer('buy', { ...payload, confirmed: false }, 400)
   assert.equal((await seller('dashboard')).orders.length, 0)
   await buyer('buy', { ...payload, items: [{ ...payload.items[0], price: 1 }] }, 400)
-  const { id } = await buyer('buy', { ...payload, name: 'Nama lain', phone: '081200003400' })
+  const { id } = await buyer('buy', {
+    ...payload,
+    ...(await pickup(buyer, s.id)),
+    name: 'Nama lain',
+    phone: '081200003400',
+  })
   await buyer('buy', payload, 409)
   const code = (await buyer('state')).orders[0].code
   assert.match(code, /^\d{6}$/)
@@ -228,7 +396,8 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   await other('status', { id, status: 'Diproses' }, 400)
   await seller('status', { id, status: 'Diproses', code })
   await buyer('cancel', { id, reason: 'Jadwal saya berubah' }, 409)
-  await seller('status', { id, status: 'Selesai' })
+  await seller('status', { id, status: 'Selesai' }, 409)
+  await seller('status', { id, status: 'Selesai', received: true })
   await seller('status', { id, status: 'Selesai' }, 400)
   await seller('profile', { ...credentials, name: 'Nama baru' })
   const slip = await seller(receipt)
@@ -245,7 +414,7 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   assert.equal((await buyer('state')).orders[0].status, 'Selesai')
   assert.equal((await buyer('state')).products[0].sold, 2)
   await buyer('chat', { order: id, side: 'buyer', body: 'Sudah' }, 400)
-  const repeat = await buyer('buy', payload)
+  const repeat = await buyer('buy', { ...payload, ...(await pickup(buyer, s.id)) })
   assert.equal((await buyer('state')).orders[0].code, null)
   await other('cancel', { id: repeat.id }, 401)
   await stranger('cancel', { id: repeat.id, reason: 'Jadwal saya berubah' }, 409)

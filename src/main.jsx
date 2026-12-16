@@ -1,3 +1,4 @@
+import { Checkout, CheckoutDetails, PaymentDialog, canCancel, fulfillmentLabel } from './checkout'
 import {
   Account,
   BuyerForm,
@@ -558,10 +559,15 @@ function App() {
                       order={o}
                       shop={shop}
                       openShop={() => open(shop)}
-                      confirmation={o.code && shop && <BuyerCode order={o} shop={shop} />}
+                      confirmation={
+                        <>
+                          <CheckoutDetails order={o} shop={shop} show={show} />
+                          {o.code && shop && <BuyerCode order={o} shop={shop} />}
+                        </>
+                      }
                     >
                       <div className="row wrap">
-                        {data.buyer && o.status === 'Baru' && (
+                        {data.buyer && o.status === 'Baru' && canCancel(o) && (
                           <button className="link" onClick={() => show({ type: 'cancel', order: o })}>
                             Batalkan
                           </button>
@@ -606,6 +612,17 @@ function App() {
       {modal?.type === 'guide' && (
         <Guide topic={modal.topic} demo={local.some((shop) => shop.example)} close={close} />
       )}
+      {modal?.type === 'payment' && (
+        <PaymentDialog
+          id={modal.id}
+          close={close}
+          after={async (text) => {
+            close()
+            notify(text)
+            await refresh()
+          }}
+        />
+      )}
       {modal?.type === 'cancel' && (
         <CancelOrder
           order={modal.order}
@@ -649,9 +666,10 @@ function App() {
       {modal?.type === 'order' && (
         <Shop
           {...{ data, cart, setCart, modal, close, refresh }}
-          done={async () => {
+          done={async (paymentId) => {
             setCart(null)
             go('/pesanan')
+            if (paymentId) show({ type: 'payment', id: paymentId })
             notify(modal.shop.example ? 'Simulasi selesai' : 'Pesanan masuk ke lapak')
             await refresh()
           }}
@@ -798,6 +816,13 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
   const [review, setReview] = useState(false)
   const [note, setNote] = useState('')
   const [confirming, setConfirming] = useState(false)
+  const [checkout, setCheckout] = useState({
+    fix: null,
+    method: 'COD',
+    fulfillment: 'pickup',
+    address: '',
+  })
+  const [paying, setPaying] = useState(false)
   const products = storeItems(data, shop)
   const items = pick(products, qty)
   const other = cart && cart.shop !== shop.id
@@ -807,7 +832,18 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
     close()
   }
   if (confirming && data.buyer)
-    return <ConfirmOrder {...{ shop, items, note, done }} back={() => setConfirming(false)} />
+    return <ConfirmOrder {...{ shop, items, note, done, checkout }} back={() => setConfirming(false)} />
+  if (paying && data.buyer)
+    return (
+      <Checkout
+        shop={shop}
+        items={items}
+        value={checkout}
+        set={setCheckout}
+        back={() => setPaying(false)}
+        next={() => setConfirming(true)}
+      />
+    )
   return (
     <Modal title={review ? (data.buyer ? 'Periksa pesanan' : 'Akun pembeli') : shop.name} close={close}>
       {!review && <Contact shop={shop} />}
@@ -858,15 +894,15 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
             {shop.example
               ? 'Simulasi di lapak contoh langsung selesai. Pesanan tidak dikirim ke penjual.'
               : 'Untuk pesanan pertama, kirim kode konfirmasi ke lapak lewat WhatsApp setelah memesan.'}{' '}
-            Tidak ada pembayaran di aplikasi.
+            {!shop.example && 'Aktifkan lokasi presisi untuk memeriksa batas 30 km.'}
           </p>
           <button
             type="button"
             className="primary"
             disabled={!items.length}
-            onClick={() => setConfirming(true)}
+            onClick={() => (shop.example ? setConfirming(true) : setPaying(true))}
           >
-            Buat pesanan · {price(total(items))}
+            {shop.example ? 'Buat pesanan' : 'Lanjut ke pembayaran'} · {price(total(items))}
           </button>
         </div>
       ) : (
@@ -890,14 +926,24 @@ function Shop({ data, modal, cart, setCart, close, done, refresh }) {
   )
 }
 
-function ConfirmOrder({ shop, items, note, back, done }) {
+function ConfirmOrder({ shop, items, note, back, done, checkout }) {
   const { busy, run, error } = useAction()
   const count = items.reduce((n, item) => n + item.qty, 0)
   function confirm(event) {
     if (event.detail > 1 || busy) return
     run(async () => {
-      await api('buy', { shop: shop.id, items, note, confirmed: true })
-      await done()
+      const { method, fulfillment, fix, address } = checkout
+      const { id } = await api('buy', {
+        shop: shop.id,
+        items,
+        note,
+        confirmed: true,
+        method,
+        fulfillment,
+        ticket: fix?.ticket,
+        address: fulfillment === 'delivery' ? address : undefined,
+      })
+      await done(!shop.example && method !== 'COD' ? id : null)
     })
   }
   return (
@@ -920,6 +966,17 @@ function ConfirmOrder({ shop, items, note, back, done }) {
                 <span>{price(item.price * item.qty)}</span>
               </div>
             ))}
+            {!shop.example && (
+              <div>
+                <b>
+                  {fulfillmentLabel(shop, checkout.fulfillment === 'delivery')} ·{' '}
+                  {checkout.method === 'Bank' ? 'Transfer bank' : checkout.method}
+                </b>
+                {checkout.fulfillment === 'delivery' && (
+                  <p>{checkout.address} · Ongkos perjalanan terpisah</p>
+                )}
+              </div>
+            )}
             {note.trim() && <p>“{note.trim()}”</p>}
           </div>
           <div className="spread">
@@ -930,7 +987,9 @@ function ConfirmOrder({ shop, items, note, back, done }) {
         <p>
           {shop.example
             ? 'Ini hanya simulasi. Pesanan langsung selesai dan tidak dikirim ke penjual.'
-            : 'Pesanan akan dikirim ke penjual. Kamu bisa membatalkannya selama statusnya masih Baru.'}
+            : checkout.method === 'COD'
+              ? 'Bayar saat serah terima. Pesanan bisa dibatalkan selama statusnya masih Baru.'
+              : 'Setelah pesanan dibuat, lanjutkan pembayaran langsung ke lapak. Penjual perlu mengecek dana sebelum memproses pesanan.'}
         </p>
         {error}
         <div className="decisionActions">

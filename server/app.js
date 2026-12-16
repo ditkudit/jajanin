@@ -1,3 +1,4 @@
+import { gateStatus, locationChecks, settings, payment, summaryFields, orderJoin } from './checkout.js'
 import { check, str, num, profile, publicShop, authenticate, limiter, chat } from './market.js'
 import { openStore } from './database.js'
 import { readFile } from 'node:fs/promises'
@@ -53,6 +54,7 @@ export async function openApp(file, env = process.env, schema) {
     }))
   const scopeFor = (store, sid) => (store.example ? store.id + '@' + sid : store.id)
   const limit = limiter()
+  const gps = locationChecks()
   let cleanup = 0
   async function handle(req, res) {
     const send = (value, code = 200, type = 'application/json') => {
@@ -95,7 +97,10 @@ export async function openApp(file, env = process.env, schema) {
       for await (const chunk of req) {
         size += chunk.length
         check(
-          size < (['/api/product', '/api/meta'].includes(pathname) ? 1500000 : 64000),
+          size <
+            (['/api/product', '/api/meta', '/api/payment', '/api/payment-settings'].includes(pathname)
+              ? 1500000
+              : 64000),
           'Ukuran data terlalu besar.',
           413,
         )
@@ -184,7 +189,9 @@ export async function openApp(file, env = process.env, schema) {
         const buyer = session?.buyer
           ? await one(
               'SELECT id,name,phone FROM buyers WHERE id=?' +
-                (['POST /api/buy', 'POST /api/cancel'].includes(route) ? db.lock : ''),
+                (['POST /api/buy', 'POST /api/cancel', 'POST /api/location'].includes(route)
+                  ? db.lock
+                  : ''),
               session.buyer,
             )
           : null
@@ -200,8 +207,15 @@ export async function openApp(file, env = process.env, schema) {
           )
         const owner =
           session?.owner &&
-          (await shopById(session.owner, ['/api/product', '/api/profile'].includes(pathname)))
+          (await shopById(
+            session.owner,
+            ['/api/product', '/api/profile', '/api/payment-settings'].includes(pathname),
+          ))
         const scope = owner && scopeFor(owner, visitor)
+        if (route === 'POST /api/location') return gps.locate({ db, b, buyer, sid, shopById, limit })
+        if (pathname === '/api/payment-settings') return settings({ db, owner, b, limit, ip, route })
+        if (pathname === '/api/payment')
+          return payment({ db, b, route, searchParams, buyer, scope, limit })
         if (route === 'GET /api/mitra') {
           if (!session) await renew()
           if (!owner) {
@@ -251,7 +265,10 @@ export async function openApp(file, env = process.env, schema) {
           const orders = buyer
             ? (
                 await all(
-                  "SELECT id,shop,items,created,status,note,(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,(SELECT code FROM confirmations WHERE orderId=orders.id) AS code,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='seller' AND seen=0) AS unread FROM orders WHERE customer=? ORDER BY created DESC",
+                  "SELECT id,shop,items,created,status,note,(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,(SELECT code FROM confirmations WHERE orderId=orders.id) AS code,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='seller' AND seen=0) AS unread," +
+                    summaryFields +
+                    orderJoin +
+                    'WHERE customer=? ORDER BY created DESC',
                   buyer.id,
                 )
               ).map(parseOrder)
@@ -280,7 +297,7 @@ export async function openApp(file, env = process.env, schema) {
         if (route === 'GET /api/receipt') {
           check(owner || buyer, 'Masuk untuk membuka struk.', 401)
           const order = await one(
-            "SELECT o.id,o.shop,o.name,o.items,o.channel,o.finished,r.snapshot FROM orders o LEFT JOIN receipt_shops r ON r.orderId=o.id WHERE o.id=? AND o.status='Selesai' AND (o.scope=? OR o.customer=?)",
+            "SELECT o.id,o.shop,o.name,o.items,o.channel,o.finished,r.snapshot,c.method FROM orders o LEFT JOIN order_checkout c ON c.orderId=o.id LEFT JOIN receipt_shops r ON r.orderId=o.id WHERE o.id=? AND o.status='Selesai' AND (o.scope=? OR o.customer=?)",
             str(searchParams.get('id'), 64, true),
             scope || null,
             buyer?.id || null,
@@ -324,6 +341,7 @@ export async function openApp(file, env = process.env, schema) {
             'Status pesanan sudah berubah. Cek Pesanan saya atau hubungi lapak.',
             409,
           )
+          await gateStatus(db, id, 'Batal')
           await run(
             'INSERT INTO buyer_cancellations(orderId,reason,created) VALUES(?,?,?)',
             id,
@@ -338,7 +356,10 @@ export async function openApp(file, env = process.env, schema) {
         if (route === 'GET /api/dashboard') {
           const orders = (
             await all(
-              "SELECT id,name,phone,items,note,status,channel,created,finished,(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,CAST(EXISTS(SELECT 1 FROM buyers WHERE id=orders.customer) AS INTEGER) AS online,CAST(EXISTS(SELECT 1 FROM confirmations WHERE orderId=orders.id) AS INTEGER) AS pending,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='buyer' AND seen=0) AS unread FROM orders WHERE scope=? ORDER BY created DESC",
+              "SELECT id,name,phone,items,note,status,channel,created,finished,(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,CAST(EXISTS(SELECT 1 FROM buyers WHERE id=orders.customer) AS INTEGER) AS online,CAST(EXISTS(SELECT 1 FROM confirmations WHERE orderId=orders.id) AS INTEGER) AS pending,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='buyer' AND seen=0) AS unread," +
+                summaryFields +
+                orderJoin +
+                'WHERE scope=? ORDER BY created DESC',
               scope,
             )
           ).map(parseOrder)
@@ -366,7 +387,7 @@ export async function openApp(file, env = process.env, schema) {
             limit('buy:' + buyer.id, 8, 600000)
             limit('orders:' + ip, 32, 600000)
           }
-          const store = placing ? await shopById(b.shop) : owner
+          const store = placing ? await shopById(b.shop, true) : owner
           check(store, 'Lapak tidak ditemukan.')
           const target = scopeFor(store, visitor)
           const simulated = placing && store.example
@@ -452,6 +473,7 @@ export async function openApp(file, env = process.env, schema) {
             now,
             simulated ? now : null,
           )
+          if (placing && !simulated) await gps.order({ db, buyer, sid, store, b, id })
           if (confirm)
             await run(
               'INSERT INTO confirmations(orderId,code) VALUES(?,?)',
@@ -480,6 +502,7 @@ export async function openApp(file, env = process.env, schema) {
           )
           const next = { Baru: ['Diproses', 'Batal'], Diproses: ['Selesai', 'Batal'] }
           check(next[order?.status]?.includes(b.status), 'Status pesanan sudah berubah.')
+          await gateStatus(db, id, b.status, b.received)
           if (await one('SELECT 1 FROM confirmations WHERE orderId=?', id)) {
             if (b.status === 'Diproses') {
               limit('code:' + id, 6, 600000)
@@ -615,6 +638,9 @@ export async function openApp(file, env = process.env, schema) {
       send({ error: e.status ? e.message : 'Permintaan gagal diproses. Silakan coba lagi.' }, status)
     }
   }
-  handle.close = () => database.close()
+  handle.close = () => {
+    gps.close()
+    return database.close()
+  }
   return handle
 }
