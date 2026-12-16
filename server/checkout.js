@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { authenticate, check, str } from './market.js'
+import { notify } from './notifications.js'
 import { total } from '../src/domain.js'
 
 // Keep large images and payment instructions off catalog and order-list responses.
@@ -304,6 +305,7 @@ export async function payment({ db, b, route, searchParams, buyer, scope, limit,
       Math.max(Date.now(), (row.reported || 0) + 1),
       id,
     )
+    await notify(db, 'dash:' + order.scope, id, 'review')
   } else {
     check(scope && scope === order.scope, 'Hanya lapak terkait yang bisa memeriksa dana.', 403)
     check(
@@ -319,6 +321,7 @@ export async function payment({ db, b, route, searchParams, buyer, scope, limit,
       paid ? Date.now() : null,
       id,
     )
+    await notify(db, 'buyer:' + order.customer, id, paid ? 'paid' : 'retry')
   }
   touch(order)
   return { ok: true }

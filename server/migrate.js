@@ -1,4 +1,5 @@
 import { checkoutTables } from './checkout.js'
+import { notificationTables } from './notifications.js'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -16,6 +17,7 @@ const tables = [
   'shop_checkout',
   'order_checkout',
   'order_submissions',
+  'order_notifications',
   'messages',
   'recipes',
   'inbox',
@@ -85,7 +87,7 @@ export async function importDatabase(db, env, schema = 'jajanin') {
       await tx`SET LOCAL search_path TO ${tx(schema)}`
       await tx.unsafe(ddl)
       await tx.unsafe(cancellationTable)
-      for (const statement of checkoutTables) await tx.unsafe(statement)
+      for (const statement of [...checkoutTables, ...notificationTables]) await tx.unsafe(statement)
       const counts = {}
       for (const table of tables) counts[table] = await copyTable(tx, db, table)
       await tx`SELECT setval(pg_get_serial_sequence('messages','id'),COALESCE(MAX(id),1),count(*)>0) FROM messages`
