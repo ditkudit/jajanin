@@ -591,12 +591,6 @@ function App() {
         )}
         {page === 'Akun pembeli' && !blocked && <Account buyer={data.buyer} done={refresh} go={go} />}
       </main>
-      <footer className="container spread wrap">
-        <span>Jajanin · {local.some((s) => s.example) ? 'Termasuk data contoh' : 'UMKM lokal'}</span>
-        <a href="/credits.txt" target="_blank" rel="noreferrer">
-          Kredit foto dan ikon
-        </a>
-      </footer>
       {modal?.type === 'cancel' && <CancelOrder order={modal.order} close={close} refresh={refresh} />}
       {modal?.type === 'thread' && (
         <Conversation

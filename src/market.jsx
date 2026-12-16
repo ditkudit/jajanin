@@ -487,6 +487,11 @@ export function Account({ buyer, go, done }) {
       ) : (
         <BuyerForm done={done} />
       )}
+      <p className="fine top">
+        <a className="credits" href="/credits.txt" target="_blank" rel="noreferrer">
+          Kredit foto dan ikon
+        </a>
+      </p>
     </section>
   )
 }
