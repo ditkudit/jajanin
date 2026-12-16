@@ -11,6 +11,7 @@ import {
 import { check, str, num, profile, publicShop, authenticate, limiter, chat } from './market.js'
 import { openStore } from './database.js'
 import { chatEvents } from './chat-events.js'
+import { notifications, notify } from './notifications.js'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { createHash, randomBytes, randomUUID, randomInt } from 'node:crypto'
@@ -285,11 +286,14 @@ export async function openApp(file, env = process.env, schema) {
             ) && !get,
           ))
         const scope = owner && scopeFor(owner, visitor)
+        const recipient = buyer ? 'buyer:' + buyer.id : owner && !owner.example ? 'dash:' + scope : null
+        if (pathname === '/api/notifications')
+          return notifications({ db, recipient, read: get, b, limit, announce })
         if (streaming) {
-          check(buyer || (owner && !owner.example), 'Masuk untuk membuka chat.', 401)
+          check(recipient, 'Masuk untuk membuka chat.', 401)
           return {
             sid,
-            audience: buyer ? 'buyer:' + buyer.id : 'dash:' + scope,
+            audience: recipient,
             expires: session.expires,
           }
         }
@@ -453,7 +457,8 @@ export async function openApp(file, env = process.env, schema) {
             'Status pesanan sudah berubah. Cek Pesanan saya atau hubungi lapak.',
             409,
           )
-          touch(await one('SELECT scope,customer FROM orders WHERE id=?', id))
+          const order = await one('SELECT scope,customer,shop FROM orders WHERE id=?', id)
+          touch(order)
           await gateStatus(db, id, 'Batal')
           await run(
             'INSERT INTO buyer_cancellations(orderId,reason,created) VALUES(?,?,?)',
@@ -462,6 +467,7 @@ export async function openApp(file, env = process.env, schema) {
             now,
           )
           await run('DELETE FROM confirmations WHERE orderId=?', id)
+          if (order.scope === order.shop) await notify(db, 'dash:' + order.scope, id, 'buyer_cancel')
           return { ok: true }
         }
         const placing = route === 'POST /api/buy'
@@ -581,7 +587,10 @@ export async function openApp(file, env = process.env, schema) {
             now,
             simulated ? now : null,
           )
-          if (placing && !simulated) await gps.order({ db, buyer, sid, store, b, id })
+          if (placing && !simulated) {
+            await gps.order({ db, buyer, sid, store, b, id })
+            await notify(db, 'dash:' + target, id, 'incoming')
+          }
           if (attempt)
             await run(
               'INSERT INTO order_submissions(request_key,fingerprint,orderId) VALUES(?,?,?)',
@@ -651,6 +660,7 @@ export async function openApp(file, env = process.env, schema) {
             b.status === 'Selesai' ? now : null,
             id,
           )
+          if (order.customer && !owner.example) await notify(db, 'buyer:' + order.customer, id, b.status)
           return { ok: true }
         }
         if (route === 'POST /api/recipe') {
@@ -759,7 +769,7 @@ export async function openApp(file, env = process.env, schema) {
       }
       if (notice) {
         for (const key of notice.audience) events.publish(key, notice.event)
-      } else if (!get && ['/api/status', '/api/cancel', '/api/buy'].includes(pathname)) {
+      } else if (!get && ['/api/status', '/api/cancel', '/api/buy', '/api/payment'].includes(pathname)) {
         for (const key of changes) events.publish(key, { type: 'order', order: result.id || b.id })
       }
       return send(result)

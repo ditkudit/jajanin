@@ -1,4 +1,5 @@
 import { useChatEvents } from './chat'
+import { NotificationBell } from './notifications'
 import { Checkout, CheckoutDetails, PaymentDialog, canCancel, fulfillmentLabel } from './checkout'
 import {
   Account,
@@ -251,6 +252,15 @@ function App() {
             ))}
           </nav>
           <div className="row tools">
+            {data.buyer && (
+              <NotificationBell
+                key={data.buyer.id}
+                account={'buyer:' + data.buyer.id}
+                orders={data.orders}
+                {...{ channel, modal, show, refresh, notify }}
+                openOrders={() => go('/pesanan')}
+              />
+            )}
             <button
               title={data.buyer?.name || 'Masuk pembeli'}
               aria-label="Akun pembeli"

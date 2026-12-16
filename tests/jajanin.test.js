@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
 import { meters } from '../server/checkout.js'
 import { limiter } from '../server/market.js'
-import { sqliteQueries } from '../server/database.js'
+import { openSQLite, sqliteQueries } from '../server/database.js'
+import { notify } from '../server/notifications.js'
 import { ingest } from '../server/webhook.js'
 import { calculate, extract } from '../src/domain.js'
 import { testApp } from './database.mjs'
@@ -195,6 +196,68 @@ async function checkoutFixture(t) {
     },
   }
 }
+test('Riwayat menyimpan 50 notifikasi terbaru tanpa menghapus milik penerima lain', async (t) => {
+  const store = openSQLite(':memory:')
+  t.after(() => store.close())
+  const db = sqliteQueries(store)
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => ++now)
+  for (let i = 0; i < 52; i++) {
+    db.run('INSERT INTO orders(id) VALUES(?)', String(i))
+    await notify(db, 'dash:a', String(i), 'incoming')
+    if (i === 0) await notify(db, 'dash:b', '0', 'incoming')
+  }
+  const rows = db.all('SELECT recipient,order_id FROM order_notifications ORDER BY created')
+  assert.equal(rows.length, 51)
+  assert.equal(rows[0].recipient, 'dash:b')
+  assert.equal(rows[1].order_id, '2')
+  assert.equal(rows.at(-1).order_id, '51')
+})
+
+test('Notifikasi hanya untuk penerima, tahan kirim ulang dan sinkron setelah dibaca', async (t) => {
+  const { seller, buyer, other, shop, request } = await checkoutFixture(t)
+  await other('notifications', undefined, 401)
+  await other('notifications', { ids: ['x'] }, 401)
+  await other('access', { ...credentials, username: 'tetangga' })
+  const payload = { ...request, ...(await pickup(buyer, shop)) }
+  const { id } = await buyer('buy', payload)
+  assert.equal((await buyer('buy', payload)).replayed, true)
+  const rows = await seller('notifications')
+  assert.equal(rows.length, 1)
+  const [incoming] = rows
+  assert.deepEqual(Object.keys(incoming).sort(), ['created', 'id', 'kind', 'order_id', 'seen'])
+  assert.equal(incoming.order_id, id)
+  assert.equal(incoming.kind, 'incoming')
+  assert.deepEqual(await other('notifications'), [])
+  assert.deepEqual(await buyer('notifications'), [])
+  const seen = { ids: [incoming.id] }
+  await other('notifications', seen)
+  await buyer('notifications', seen)
+  assert.equal((await seller('notifications'))[0].seen, 0)
+  await seller('notifications', { ids: [] }, 400)
+  await seller('notifications', { ids: Array(51).fill(incoming.id) }, 400)
+  await buyer('cancel', { id, reason: 'Jadwal saya berubah' })
+  const stream = await seller('chat/events')
+  await seller('notifications', seen)
+  assert.deepEqual(await stream(), { type: 'notifications' })
+  await seller('notifications', seen)
+  const history = await seller('notifications')
+  assert.equal(history.length, 2)
+  assert.equal(history.find((i) => i.kind === 'buyer_cancel').seen, 0)
+  assert.equal(history.find((i) => i.id === incoming.id).seen, 1)
+  await seller('access', { mode: 'logout' })
+  assert.equal(await stream(), undefined)
+  await seller('notifications', undefined, 401)
+  await seller('access', { ...credentials, mode: 'login' })
+  assert.deepEqual(await seller('notifications'), history)
+  const next = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })
+  await seller('status', { id: next.id, status: 'Batal' })
+  assert.deepEqual(
+    (await buyer('notifications')).map((i) => i.kind),
+    ['Batal'],
+  )
+})
+
 test('Notifikasi chat privat, status mengetik sementara, dan koneksi berakhir saat keluar', async (t) => {
   const { seller, buyer, other, shop, request } = await checkoutFixture(t)
   await other('chat/events', undefined, 401)
@@ -350,6 +413,18 @@ test('QRIS per lapak, persetujuan dana, verifikasi pemilik dan privasi pengantar
   assert.equal((await dashboard()).lat, null)
   assert.equal((await dashboard()).address, null)
   assert.equal((await buyer('receipt?id=' + id)).method, 'QRIS')
+  assert.deepEqual((await seller('notifications')).map((i) => i.kind).sort(), [
+    'incoming',
+    'review',
+    'review',
+  ])
+  assert.deepEqual((await buyer('notifications')).map((i) => i.kind).sort(), [
+    'Diproses',
+    'Selesai',
+    'paid',
+    'retry',
+  ])
+  assert.deepEqual(await other('notifications'), [])
 })
 
 test('Dua pesanan dan perubahan status bersamaan hanya diproses sekali', async (t) => {
@@ -472,6 +547,7 @@ test('Pencatatan kasir boleh beruntun, kiriman sama memakai nomor yang sama', as
   const next = await seller('record', { ...data, requestId: 'form-b' })
   assert.notEqual(next.id, a.id)
   assert.equal((await seller('dashboard')).orders.length, 2)
+  assert.deepEqual(await seller('notifications'), [])
 })
 
 test('Pembaruan ringan sesuai akun, status, katalog dan pesan baru', async (t) => {
@@ -695,6 +771,7 @@ test('Satu peran per sesi termasuk demo, tanpa akses silang riwayat dan struk', 
   assert.equal((await call(receipt)).shop.example, 1)
   await call('buyer', { mode: 'logout' })
   await call('access', demo)
+  await call('notifications', undefined, 401)
   const portal = await call('mitra')
   assert.equal(portal.owner.id, demo.id)
   assert.ok(portal.products.length > 0 && portal.products.every((p) => p.shop === demo.id))

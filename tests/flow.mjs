@@ -131,6 +131,9 @@ async function checkShopLimit() {
   const originalSize = p.viewportSize()
   try {
     await p.setViewportSize({ width: 320, height: 640 })
+    const partner = await seller.newPage()
+    partner.on('pageerror', (e) => errors.push(e.message))
+    await partner.setViewportSize({ width: 390, height: 780 })
     for (const name of ['Kopi', 'Roti']) {
       await post('access', {
         mode: 'register',
@@ -147,6 +150,14 @@ async function checkShopLimit() {
         lng: 115.2,
       })
       await post('product', { name, category: 'Camilan', price: 10000 })
+      if (name === 'Roti') {
+        await Promise.all([
+          partner.waitForResponse((r) => r.url() === url + '/api/notifications'),
+          partner.waitForResponse((r) => r.url() === url + '/api/chat/events'),
+          partner.goto(url + '/mitra', { waitUntil: 'domcontentloaded' }),
+        ])
+        await partner.getByLabel('Status pesanan').selectOption('Batal')
+      }
       await p.goto(url)
       await click('Tambah ' + name)
       await click('Pesan · Rp10.000')
@@ -157,8 +168,36 @@ async function checkShopLimit() {
       await p.locator('.order .Baru').first().waitFor()
       if (name === 'Kopi') await post('access', { mode: 'logout' })
     }
+    const incoming = partner.locator('.noticeBanner').getByText('Pesanan baru masuk')
+    await incoming.waitFor({ timeout: 3000 })
+    await partner.getByRole('button', { name: 'Notifikasi, 1 belum dibaca' }).waitFor()
+    await incoming.click()
+    await partner.locator('.order:focus').filter({ hasText: 'Roti' }).waitFor()
+    assert.equal(await partner.getByLabel('Status pesanan').inputValue(), 'Semua')
+    await partner.locator('.noticeBell b').waitFor({ state: 'hidden' })
+    await partner.close()
     await p.reload()
     await p.locator('.order .Baru').nth(1).waitFor()
+    await click('Jelajah')
+    await p.locator('.noticeBell').click()
+    await p.getByText('Tandai semua dibaca').click()
+    await p.getByText('Semua sudah dibaca').waitFor()
+    await click('Tutup')
+    const {
+      orders: [roti],
+    } = await (await seller.request.get(url + '/api/dashboard')).json()
+    const { orders } = await (await context.request.get(url + '/api/state')).json()
+    const { code } = orders.find((o) => o.id === roti.id)
+    await post('status', { id: roti.id, code, status: 'Diproses' })
+    await p.locator('.noticeBanner').getByText('Pesanan sedang diproses').waitFor({ timeout: 3000 })
+    await click('Sembunyikan notifikasi')
+    await p.reload()
+    await click('Notifikasi, 1 belum dibaca')
+    assert.equal(await p.locator('.noticeBanner').count(), 0)
+    await shot('order-notifications')
+    await p.locator('.noticeList').getByText('Pesanan sedang diproses').first().click()
+    await p.waitForURL(url + '/pesanan')
+    await p.locator('.order:focus').filter({ hasText: 'Kedai Roti' }).waitFor()
     await click('Jelajah')
     await click('Tambah Nasi Cumi')
     await p.getByText('Sudah ada pesanan aktif di dua lapak').waitFor()
@@ -179,7 +218,7 @@ async function checkShopLimit() {
     assert.equal(await p.locator('.compose').count(), 0)
     await shot('closed-chat')
     await click('Tutup')
-    await p.locator('.order .Baru').nth(1).waitFor({ state: 'hidden' })
+    await p.locator('.order .Diproses').waitFor({ state: 'hidden' })
     await click('Jelajah')
     await click('Tambah Nasi Cumi')
     await p.getByRole('button', { name: 'Pesan · Rp35.000' }).waitFor()

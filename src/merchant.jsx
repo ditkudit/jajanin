@@ -1,4 +1,5 @@
 import { useChatEvents } from './chat'
+import { NotificationBell } from './notifications'
 import {
   PaymentSettings,
   PaymentDialog,
@@ -260,6 +261,19 @@ export function Merchant({ data, go, refresh, notify, section }) {
               </button>
             )}
           </div>
+          {!shop.example && (
+            <NotificationBell
+              account={'seller:' + shop.id}
+              orders={dash.orders}
+              {...{ channel, modal, show, notify }}
+              refresh={load}
+              openOrders={() => {
+                close()
+                setFilter('Semua')
+                go('/mitra')
+              }}
+            />
+          )}
           <button className="primary" aria-label="Catat pesanan" onClick={record}>
             <Plus />
             Catat<span> pesanan</span>

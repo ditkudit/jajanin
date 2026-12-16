@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { api } from './common'
 
-// Share one connection between the unread badges and the open conversation.
+// Share one connection for orders, notifications and the open conversation.
 export function useChatEvents(account, refresh, modal) {
   const channel = useMemo(() => ({ live: false, receive: null }), [account])
   const viewing = useEffectEvent((order) => modal?.type === 'thread' && modal.order.id === order)
@@ -26,7 +26,7 @@ export function useChatEvents(account, refresh, modal) {
       delay = Math.min(delay * 2, 30000)
     }
     function connect() {
-      if (document.visibilityState !== 'visible' || source || !navigator.onLine) return
+      if ((document.hidden && !channel.background) || source || !navigator.onLine) return
       const stream = new EventSource('/api/chat/events')
       source = stream
       watchdog = setTimeout(reconnect, 35000)
@@ -41,6 +41,8 @@ export function useChatEvents(account, refresh, modal) {
         channel.live = true
         const event = JSON.parse(data)
         if (event.type === 'ping') return
+        if (['ready', 'order', 'notifications'].includes(event.type)) channel.notifications?.()
+        if (event.type === 'notifications') return
         channel.receive?.(event)
         // Closing the open thread already refreshes its read receipts.
         if (event.type !== 'typing' && !viewing(event.order)) {
@@ -50,9 +52,11 @@ export function useChatEvents(account, refresh, modal) {
       }
     }
     function visibility() {
-      if (document.visibilityState === 'visible') connect()
+      if (!document.hidden && channel.live) syncList()
+      if (!document.hidden || channel.background) connect()
       else disconnect()
     }
+    channel.visibility = visibility
     connect()
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', disconnect)
@@ -60,6 +64,7 @@ export function useChatEvents(account, refresh, modal) {
     window.addEventListener('online', connect)
     window.addEventListener('offline', disconnect)
     return () => {
+      channel.visibility = null
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('pagehide', disconnect)
       window.removeEventListener('pageshow', connect)

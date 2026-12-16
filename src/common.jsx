@@ -241,7 +241,7 @@ export function Order({ order, shop, children, confirmation, openShop }) {
     minute: '2-digit',
   })
   return (
-    <article className="panel order">
+    <article className="panel order" id={'order-' + order.id} tabIndex={-1}>
       <div className="spread">
         <h3>
           {shop ? (

@@ -52,6 +52,13 @@ Periksa jumlah dan total Rp41.000. Simpan setelah benar. Untuk pembeli yang data
 - **Ekspor CSV** mencakup seluruh halaman periode terpilih. Pilih **Per transaksi** untuk menjumlahkan total pesanan atau **Per produk** untuk menganalisis jumlah dan subtotal tiap produk. Data pembeli dan catatan tidak disertakan.
 - Pembeli dan pelapak terkait dapat membuka **Struk** pada pesanan selesai lalu mencetak atau menyimpan PDF. Struk memakai harga saat pemesanan serta profil lapak saat pesanan selesai. Untuk transaksi lama tanpa salinan profil, struk memakai profil saat ini. Jajanin tidak memverifikasi pembayaran. Struk simulasi diberi tanda khusus.
 
+## Notifikasi pesanan
+
+- Setelah masuk, buka ikon **lonceng** di bagian atas Jajanin atau Jajanin Mitra. Ketuk notifikasi untuk menuju pesanan terkait atau pilih **Tandai semua dibaca**. Status baca tersimpan per akun untuk 50 pemberitahuan terakhir. Data contoh dan catatan kasir tidak menghasilkan notifikasi.
+- Mitra mendapat kabar saat pesanan baru masuk, pembeli melaporkan pembayaran, atau pembeli membatalkan pesanan. Pembeli mendapat kabar saat pembayaran diterima atau perlu dicek ulang dan saat pesanan diproses, selesai, atau dibatalkan lapak.
+- Untuk menerima pemberitahuan saat membuka tab lain, aktifkan **Notifikasi browser** lewat lonceng dan izinkan permintaan browser. Pilihan ini berlaku untuk akun dan browser tersebut, memerlukan HTTPS atau localhost serta dukungan notifikasi dan service worker. Biarkan tab terbuka. Jika tab ditutup atau ditangguhkan perangkat, cek riwayat setelah kembali. Tidak ada data kontak, rincian pembayaran, atau alamat pada notifikasi sistem.
+- Notifikasi menggunakan koneksi yang sama dengan chat. Saat koneksi terputus, tab aktif memeriksa riwayat tiap 15 detik. Aplikasi memuat ulang riwayat saat tersambung kembali.
+
 ## Pemesanan dan chat
 
 - Pembeli bisa menjelajah dan membuka WhatsApp sebelum mendaftar. Untuk memesan, buat akun dengan nama, nomor WhatsApp, dan kata sandi. Nomor diseragamkan ke format internasional. Satu sesi browser hanya boleh aktif sebagai pembeli atau pelapak, termasuk demo. Keluar sebelum ganti peran. Sesi lama dengan dua peran harus masuk ulang.
