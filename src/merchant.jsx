@@ -1,3 +1,4 @@
+import { MerchantGuide } from './guide'
 import { useChatEvents } from './chat'
 import { useOrderSubmit } from './submit'
 import { NotificationBell } from './notifications'
@@ -36,6 +37,7 @@ import {
 import {
   Modal,
   ProBadge,
+  ShopLogo,
   api,
   Empty,
   useAction,
@@ -165,6 +167,8 @@ export function Merchant({ data, go, refresh, notify, section }) {
   const shop = data.owner
   const service = shop.kind === 'Jasa'
   const catalog = service ? 'Layanan' : 'Menu'
+  const [guide, setGuide] = useState(false)
+  const startGuide = () => setGuide(true)
   const [dash, setDash] = useState(null)
   const tab = section === 'Katalog' ? catalog : section
   const [modal, show] = useState(null)
@@ -182,7 +186,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
     return () => clearInterval(timer)
   }, [])
   useEffect(() => {
-    show(null)
+    if (!guide) show(null)
   }, [section])
   const close = () => show(null)
   const after = async (text) => {
@@ -213,6 +217,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
   const record = () => (active.length ? show({ type: 'record' }) : go('/mitra/katalog'))
   return (
     <div className="partnerFrame">
+      {guide && <MerchantGuide go={go} show={show} finish={() => setGuide(false)} />}
       <aside className="partnerSide">
         <MitraBrand />
         <div className="partnerNav" role="navigation" aria-label="Menu mitra">
@@ -274,7 +279,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
         <div className="partnerTop spread">
           <div className="row grow">
             {shop.logo ? (
-              <img className="shopLogo" src={shop.logo} alt="Logo lapak" />
+              <ShopLogo shop={shop} />
             ) : (
               <span className="shopMark">
                 <Store size={22} />
@@ -316,9 +321,18 @@ export function Merchant({ data, go, refresh, notify, section }) {
           )}
           <button className="primary" aria-label="Catat pesanan" onClick={record}>
             <Plus />
-            Catat<span> pesanan</span>
+            <span className="recordShort">Catat</span>
+            <span> pesanan</span>
           </button>
         </div>
+        {tab === 'Pesanan' && !shop.example && !products.length && (
+          <div className="notice spread wrap">
+            <b>Baru buka lapak? Kenali pembayaran dan laporan.</b>
+            <button className="link" onClick={startGuide}>
+              Mulai panduan <ArrowRight size={15} />
+            </button>
+          </div>
+        )}
         {tab === 'Pesanan' && (
           <div className="stats">
             <div>
@@ -339,7 +353,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
           <Settings
             plan={dash.pro}
             support={data.support}
-            {...{ shop, go, show, modal, close, after, notify }}
+            {...{ shop, go, show, modal, close, after, notify, startGuide }}
           />
         )}
         {tab === 'Tren lokal' && <Trends shop={shop} />}

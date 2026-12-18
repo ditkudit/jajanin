@@ -195,6 +195,32 @@ function Branding({ plan, save }) {
   )
 }
 
+export function PackageChoice() {
+  const [months, select] = useState(1)
+  const packages = [
+    [1, '1 bulan', proTerms.monthly],
+    [6, '6 bulan', proTerms.halfYear],
+    [12, '1 tahun', proTerms.yearly],
+  ]
+  const amount = packages.find(([term]) => term === months)[2]
+  return (
+    <div className="packageChoice">
+      <div role="group" aria-label="Pilihan durasi Pro">
+        {packages.map(([term, name, cost]) => (
+          <button key={term} aria-pressed={term === months} onClick={() => select(term)}>
+            <span>{name}</span>
+            <strong>{price(cost)}</strong>
+          </button>
+        ))}
+      </div>
+      <small aria-live="polite">
+        {months === 1
+          ? 'Tarif bulanan'
+          : price(amount / months) + ' per bulan · Hemat ' + price(proTerms.monthly * months - amount)}
+      </small>
+    </div>
+  )
+}
 export function ProPage({ shop, after, notify, ends, children, go }) {
   const [plan, setPlan] = useState(null)
   const [hpp, setHpp] = useState(location.hash === '#hpp')
@@ -225,7 +251,7 @@ export function ProPage({ shop, after, notify, ends, children, go }) {
   if (!plan) return error || <p>Memuat paket…</p>
   return (
     <div className="proPage">
-      <section className={hpp && plan.active ? 'proHero compactPlan' : 'proHero'}>
+      <section className={plan.active ? 'proHero compactPlan' : 'proHero'}>
         <div>
           <div className="row">
             <Crown size={22} />
@@ -263,18 +289,15 @@ export function ProPage({ shop, after, notify, ends, children, go }) {
             </button>
           ) : null}
         </div>
-        <div className="proPrices">
-          <span>
-            <strong>{price(proTerms.monthly)}</strong> / bulan
-          </span>
-          <span>
-            <strong>{price(proTerms.yearly)}</strong> / tahun
-          </span>
-          <small>Pembayaran belum dibuka</small>
-          <button className="subscriptionLink" onClick={() => go('/mitra/pengaturan')}>
-            Pengaturan langganan <ArrowRight size={14} />
-          </button>
-        </div>
+        {!plan.active && (
+          <div className="proPrices">
+            <PackageChoice />
+            <small>Pembayaran belum dibuka</small>
+            <button className="subscriptionLink" onClick={() => go('/mitra/pengaturan')}>
+              Pengaturan langganan <ArrowRight size={14} />
+            </button>
+          </div>
+        )}
       </section>
       {error}
       <div className="proSections" role="group" aria-label="Bagian Jajanin Pro">
@@ -295,6 +318,11 @@ export function ProPage({ shop, after, notify, ends, children, go }) {
                 <h3>Bandingkan paket</h3>
                 <b className="refStat">{plan.active ? 'Pro aktif' : 'Gratis'}</b>
               </div>
+              {plan.active && (
+                <button className="link" onClick={() => go('/mitra/pengaturan')}>
+                  Pengaturan langganan <ArrowRight size={14} />
+                </button>
+              )}
               <p>
                 Kedua paket bebas komisi. Pesanan, riwayat, ulasan, CSV, logo di struk, COD, QRIS, dan
                 transfer bank tetap tersedia di paket Gratis.

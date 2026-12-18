@@ -140,7 +140,7 @@ export function Checkout({ shop, items, value, set, back, next }) {
     return () => clearInterval(id)
   }, [])
   return (
-    <Modal title="Lokasi & pembayaran" close={back}>
+    <Modal title={shop.example ? 'Lokasi simulasi' : 'Lokasi & pembayaran'} close={back}>
       <div className="stack checkoutFlow">
         <button className="link" onClick={back}>
           <ArrowLeft size={17} />
@@ -179,7 +179,18 @@ export function Checkout({ shop, items, value, set, back, next }) {
             Cek lokasi lagi
           </button>
         )}
-        {valid && (
+        {!!shop.example && (
+          <>
+            <p className="notice">
+              Simulasi memakai titik pusat kota {shop.city}. Batasnya tetap 30 km dari GPS kamu. Tidak
+              ada pembayaran atau pengiriman.
+            </p>
+            <button className="primary" disabled={!valid || busy} onClick={next}>
+              Buat pesanan · {price(total(items))}
+            </button>
+          </>
+        )}
+        {valid && !shop.example && (
           <>
             <div className="checkoutGroup">
               <h3>{shop.kind === 'Jasa' ? 'Lokasi layanan' : 'Cara terima pesanan'}</h3>
@@ -260,7 +271,7 @@ export function Checkout({ shop, items, value, set, back, next }) {
   )
 }
 
-function Upload({ label, image, setImage, onBusy }) {
+function Upload({ guide, label, image, setImage, onBusy }) {
   const [issue, setIssue] = useState('')
   const [reading, setReading] = useState(false)
   async function choose(e) {
@@ -299,7 +310,7 @@ function Upload({ label, image, setImage, onBusy }) {
   }
   return (
     <div className="checkoutGroup">
-      <label className="photoChoice">
+      <label className="photoChoice" data-guide={guide}>
         <ImagePlus size={19} />
         {reading ? 'Menyiapkan gambar…' : label}
         <input
@@ -398,6 +409,7 @@ export function PaymentSettings({ close, after, service }) {
               Unggah QRIS statis resmi lapak. Pastikan kodenya bisa dipindai dan penerimanya benar.
             </p>
             <Upload
+              guide="qris"
               label="Unggah QRIS"
               image={data.qris}
               setImage={(qris) => setData((v) => ({ ...v, qris }))}

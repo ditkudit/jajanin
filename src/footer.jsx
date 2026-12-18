@@ -45,7 +45,9 @@ export function Guide({ topic, demo, close }) {
           guide.text.map((line) => <p key={line}>{line}</p>)
         )}
         {guide.note && <p className="notice">{guide.note}</p>}
-        {topic === 'order' && demo && <p>Di lapak contoh, pesanan otomatis selesai sebagai simulasi.</p>}
+        {topic === 'order' && demo && (
+          <p>Simulasi lapak contoh juga memerlukan GPS dalam 30 km dari titik contoh di kota lapak.</p>
+        )}
         {topic === 'ranking' && demo && (
           <p className="notice">Angka awal pada lapak contoh adalah data simulasi.</p>
         )}

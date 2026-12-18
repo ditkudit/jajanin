@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-  build: { rolldownOptions: { input: ['index.html', 'mitra.html'] } },
+  build: { rolldownOptions: { input: ['index.html', 'mitra.html', 'admin.html'] } },
 })

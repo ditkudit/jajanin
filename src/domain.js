@@ -20,8 +20,17 @@ export const networks = {
   TikTok: 'https://www.tiktok.com/@',
   Facebook: 'https://www.facebook.com/',
 }
-export const proTerms = { trial: 14, monthly: 19000, yearly: 150000, freeItems: 15 }
+export const proTerms = { trial: 14, monthly: 19000, halfYear: 99000, yearly: 150000, freeItems: 15 }
 export const logoLimit = 1024 * 1024
+export const ticketTopics = [
+  'Peninjauan lapak',
+  'Bug atau error',
+  'Pembayaran & QRIS',
+  'Pesanan & laporan',
+  'Langganan Pro',
+  'Akun & akses',
+  'Kendala lainnya',
+]
 export const reportReasons = [
   'Barang atau jasa terlarang',
   'Izin atau sertifikat meragukan',

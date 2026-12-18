@@ -1,0 +1,291 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    500 14px/1.55 'Plus Jakarta Sans Variable',
+    sans-serif;
+  color: #233d37;
+  background: #f5f7f5;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  border: 1px solid #d4dfda;
+  border-radius: 11px;
+  color: inherit;
+  padding: 11px 14px;
+  background: white;
+  min-width: 0;
+}
+button,
+a {
+  font-weight: 730;
+  color: #155246;
+  cursor: pointer;
+}
+button,
+nav a,
+.line,
+.tools,
+.search,
+.brand,
+.layout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+button {
+  justify-content: center;
+}
+button:hover,
+nav a:hover {
+  background: #f1f6f3;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.solid,
+nav a[aria-current] {
+  color: white;
+  background: #135347;
+  border-color: #135347;
+}
+.solid:hover {
+  background: #0b4137;
+}
+.danger,
+.danger:hover {
+  color: white;
+  background: #b53527;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+  line-height: 1.4;
+}
+h1 {
+  font-size: 26px;
+  letter-spacing: -0.04em;
+}
+h3 {
+  font-size: 17px;
+}
+small {
+  display: block;
+  color: #5b726b;
+  font-size: 12px;
+  font-weight: 500;
+}
+.brand svg {
+  width: 102px;
+  fill: #ec5b1f;
+}
+.brand b {
+  font-size: 13px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: #f5eee3;
+}
+.center {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 16px;
+  margin: auto;
+}
+.card,
+dialog {
+  background: white;
+  border: 1px solid #dee6e2;
+  border-radius: 19px;
+  box-shadow: 0 4px 16px #153f3226;
+  overflow-wrap: anywhere;
+}
+.card > p {
+  padding: 24px;
+}
+.card.login {
+  padding: clamp(20px, 5vw, 36px);
+  width: min(410px, 100%);
+  gap: 22px;
+}
+form,
+label {
+  display: grid;
+  gap: 16px;
+}
+label {
+  font-weight: 680;
+  gap: 7px;
+}
+input,
+textarea {
+  width: 100%;
+  font-weight: 500;
+}
+textarea {
+  resize: vertical;
+  min-height: 100px;
+}
+.layout {
+  align-items: start;
+  gap: 0;
+}
+aside {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 38px;
+  min-height: 100dvh;
+  width: 230px;
+  background: white;
+  padding: 34px 22px;
+  border-right: 1px solid #dee6e2;
+}
+aside button {
+  margin-top: auto;
+}
+nav {
+  display: grid;
+  gap: 8px;
+}
+nav a {
+  text-decoration: none;
+  border-radius: 11px;
+  padding: 12px 16px;
+}
+.layout main {
+  margin: 0 auto;
+  min-width: 0;
+  width: min(100%, 970px);
+  padding: 44px clamp(16px, 5vw, 60px);
+  display: grid;
+  gap: 22px;
+}
+.line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.tools {
+  flex-wrap: wrap;
+}
+.search {
+  flex: 1 1 260px;
+  min-width: 0;
+  gap: 6px;
+}
+article,
+.record {
+  padding: 20px 22px;
+  line-height: 1.65;
+}
+article + article,
+.record + .record {
+  border-top: 1px solid #e2eae6;
+}
+.record {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  justify-content: space-between;
+  border-radius: 0;
+  background: transparent;
+}
+.record span {
+  flex: 1;
+  min-width: 0;
+}
+.record strong,
+article strong {
+  font-size: 15px;
+  font-weight: 770;
+  color: #183831;
+}
+.tag {
+  font-size: 12px;
+  padding: 5px 10px;
+  background: #f2f4f3;
+  border-radius: 30px;
+}
+.active,
+[role='status'] {
+  color: #14644e;
+  background: #e2f6ed;
+}
+[role='alert'] {
+  background: #fff0eb;
+  color: #a22a1d;
+}
+[role='alert'],
+[role='status'] {
+  border-radius: 10px;
+  padding: 12px;
+}
+dialog {
+  width: min(94%, 500px);
+  padding: 24px;
+  color: inherit;
+}
+dialog[open] {
+  display: grid;
+  gap: 16px;
+}
+dialog::backdrop {
+  background: #122e2c80;
+}
+.note {
+  white-space: pre-wrap;
+  padding: 14px;
+  background: #f5f7f5;
+  border-radius: 10px;
+}
+@media (max-width: 760px) {
+  .layout {
+    display: block;
+  }
+  aside {
+    position: static;
+    width: 100%;
+    min-height: auto;
+    padding: 16px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 15px;
+  }
+  aside button span {
+    display: none;
+  }
+  nav {
+    grid-row: 2;
+    grid-column: 1/-1;
+    display: flex;
+    gap: 2px;
+  }
+  nav a {
+    flex: auto;
+    justify-content: center;
+    padding: 10px 4px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .layout main {
+    padding-top: 20px;
+    gap: 16px;
+  }
+  .record,
+  article {
+    padding: 16px 12px;
+  }
+  input,
+  textarea {
+    font-size: 16px;
+  }
+}

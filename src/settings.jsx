@@ -16,7 +16,8 @@ import {
   Copy,
 } from 'lucide-react'
 import { api, useAction, Wordmark, Modal } from './common'
-import { price, proTerms, networks } from './domain'
+import { PackageChoice } from './pro'
+import { networks } from './domain'
 import { SupportTickets } from './market'
 
 const date = (t) =>
@@ -181,7 +182,7 @@ function Poster({ shop, notify }) {
     </section>
   )
 }
-export function Settings({ shop, plan, go, show, modal, close, after, notify, support }) {
+export function Settings({ shop, plan, go, show, modal, close, after, notify, support, startGuide }) {
   if (shop.example)
     return (
       <div className="panel stack">
@@ -190,6 +191,12 @@ export function Settings({ shop, plan, go, show, modal, close, after, notify, su
       </div>
     )
   const rows = [
+    [
+      'paymentSettings',
+      Banknote,
+      'Atur pembayaran & layanan',
+      'COD, QRIS, transfer bank dan cara terima pesanan',
+    ],
     ['profile', Store, 'Profil lapak', 'Logo, lokasi, WhatsApp dan jam buka'],
     [
       'social',
@@ -197,23 +204,22 @@ export function Settings({ shop, plan, go, show, modal, close, after, notify, su
       'Media sosial',
       Object.keys(shop.social || {}).join(' · ') || 'Instagram, TikTok dan Facebook',
     ],
-    [
-      'paymentSettings',
-      Banknote,
-      'Atur pembayaran & layanan',
-      'COD, QRIS, transfer bank dan cara terima pesanan',
-    ],
     ['permit', ShieldCheck, 'Perizinan usaha', permitStatus(shop.permit)],
   ]
   return (
     <section className="settingsPage stack">
-      <h1>Pengaturan</h1>
+      <div className="spread wrap">
+        <h1>Pengaturan</h1>
+        <button className="link" onClick={startGuide}>
+          Mulai panduan <ArrowRight size={16} />
+        </button>
+      </div>
       <div className="configGrid">
         <div className="stack">
           <section className="panel settingsList">
             <h3>Kelola lapak</h3>
             {rows.map(([type, Icon, name, hint]) => (
-              <button key={type} aria-label={name} onClick={() => show({ type })}>
+              <button key={type} data-guide={type} aria-label={name} onClick={() => show({ type })}>
                 <span className="settingsIcon">
                   <Icon size={19} />
                 </span>
@@ -241,16 +247,7 @@ export function Settings({ shop, plan, go, show, modal, close, after, notify, su
                   : 'Coba Pro gratis selama 14 hari, satu kali per lapak.'}{' '}
               Tidak ada perpanjangan otomatis.
             </p>
-            <div className="billingRates">
-              <div>
-                <small>Bulanan</small>
-                <b>{price(proTerms.monthly)}</b>
-              </div>
-              <div>
-                <small>Tahunan</small>
-                <b>{price(proTerms.yearly)}</b>
-              </div>
-            </div>
+            <PackageChoice />
             <div>
               <b>Pembayaran langganan belum dibuka</b>
               <p>
@@ -265,8 +262,8 @@ export function Settings({ shop, plan, go, show, modal, close, after, notify, su
         </div>
         <div className="stack">
           <Poster shop={shop} notify={notify} />
-          <button className="secondary" onClick={() => show({ type: 'tickets' })}>
-            Bantuan & peninjauan <ChevronRight size={16} />
+          <button data-guide="support" className="secondary" onClick={() => show({ type: 'tickets' })}>
+            Bantuan & tiket <ChevronRight size={16} />
           </button>
           {support && (
             <a className="link" href={'mailto:' + support}>

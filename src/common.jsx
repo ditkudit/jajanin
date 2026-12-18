@@ -1,8 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Minus, Plus, X, Store, ShoppingBag, Check, MessageCircle, Crown } from 'lucide-react'
 import { price, total } from './domain'
 import { Media } from './showcase'
 
+export function ShopLogo({ shop }) {
+  const [zoom, setZoom] = useState(false)
+  const label = 'Logo ' + shop.name
+  return (
+    <>
+      <button
+        type="button"
+        className="zoomLogo"
+        aria-label={'Perbesar logo ' + shop.name}
+        onClick={() => setZoom(true)}
+      >
+        <img className="shopLogo" alt={label} src={shop.logo} />
+      </button>
+      {zoom &&
+        createPortal(
+          <Modal title={label} close={() => setZoom(false)}>
+            <img className="fullLogo" alt={label} src={shop.logo} />
+          </Modal>,
+          document.body,
+        )}
+    </>
+  )
+}
 export function ProBadge() {
   return (
     <span
@@ -120,23 +144,20 @@ export const icons = [
   'bento_box',
 ]
 export const Sticker = ({ name }) => <img className="sticker" src={'/icons/' + name + '.webp'} alt="" />
-export function Modal({ title, children, close, wide = false }) {
+export function Modal({ title, label, children, close, wide = false }) {
   const ref = useRef()
   useEffect(() => {
     const d = ref.current
     d.showModal()
-    document.body.style.overflow = 'hidden'
-    return () => {
-      d.close()
-      document.body.style.overflow = ''
-    }
+    return () => d.close()
   }, [])
   return (
     <dialog
       className={wide ? 'wide' : ''}
       ref={ref}
-      aria-label={title}
+      aria-label={label || (typeof title === 'string' ? title : undefined)}
       onCancel={(e) => {
+        e.stopPropagation()
         e.preventDefault()
         close()
       }}

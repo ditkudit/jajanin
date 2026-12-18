@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { openApp } from '../server/app.js'
 import { openSQLite, connectPostgres } from '../server/database.js'
@@ -21,11 +24,29 @@ export function isolatedTarget() {
   }
 }
 
-export async function testApp(env) {
-  if (!postgresTest) return openApp(':memory:', env)
+export async function testApp(env, initialize) {
+  if (!postgresTest) {
+    if (!initialize) return openApp(':memory:', env)
+    const dir = mkdtempSync(join(tmpdir(), 'jajanin-test-'))
+    const file = join(dir, 'test.sqlite')
+    const source = openSQLite(file)
+    try {
+      await initialize(source)
+    } finally {
+      source.close()
+    }
+    const app = await openApp(file, env)
+    const close = app.close
+    app.close = async () => {
+      await close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+    return app
+  }
   const target = isolatedTarget()
   const source = openSQLite(':memory:')
   try {
+    if (initialize) await initialize(source)
     await importDatabase(source, target.env, target.schema)
   } finally {
     source.close()

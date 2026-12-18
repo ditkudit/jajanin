@@ -48,6 +48,7 @@ import {
 import {
   api,
   ProBadge,
+  ShopLogo,
   BrandLoading,
   Wordmark,
   watchSession,
@@ -1179,6 +1180,7 @@ function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
     )
   return (
     <Modal
+      label={!review ? shop.name : undefined}
       title={
         review ? (
           data.buyer ? (
@@ -1187,9 +1189,12 @@ function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
             'Akun pembeli'
           )
         ) : (
-          <span className="shopHeading">
-            {shop.name}
-            {shop.pro && <ProBadge />}
+          <span className="shopTitle">
+            {shop.logo && <ShopLogo shop={shop} />}
+            <span className="shopHeading">
+              {shop.name}
+              {shop.pro && <ProBadge />}
+            </span>
           </span>
         )
       }
@@ -1248,15 +1253,15 @@ function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
             {shop.example
               ? 'Simulasi di lapak contoh langsung selesai. Pesanan tidak dikirim ke penjual.'
               : 'Untuk pesanan pertama, kirim kode konfirmasi ke lapak lewat WhatsApp setelah memesan.'}{' '}
-            {!shop.example && 'Aktifkan lokasi presisi untuk memeriksa batas 30 km.'}
+            Aktifkan lokasi presisi untuk memeriksa batas 30 km.
           </p>
           <button
             type="button"
             className="primary"
             disabled={!items.length}
-            onClick={() => (shop.example ? setConfirming(true) : setPaying(true))}
+            onClick={() => setPaying(true)}
           >
-            {shop.example ? 'Buat pesanan' : 'Lanjut ke pembayaran'} · {price(total(items))}
+            {shop.example ? 'Periksa lokasi' : 'Lanjut ke pembayaran'} · {price(total(items))}
           </button>
         </div>
       ) : (

@@ -1,3 +1,4 @@
+import { adminTables } from './admin-auth.js'
 import { checkoutTables } from './checkout.js'
 import { notificationTables } from './notifications.js'
 import { reviewTables } from './reviews.js'
@@ -37,6 +38,9 @@ const tables = [
   'shop_permits',
   'item_standards',
   'shop_reports',
+  'operators',
+  'operator_sessions',
+  'operator_log',
   'sale_costs',
   'product_details',
   'product_gallery',
@@ -116,6 +120,7 @@ export async function importDatabase(db, env, schema = 'jajanin') {
         ...reviewTables,
         ...proTables,
         ...safetyTables,
+        ...adminTables,
       ])
         await tx.unsafe(statement)
       const counts = {}

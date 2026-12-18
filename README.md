@@ -19,7 +19,7 @@ Buka [Jajanin di komputer ini](http://127.0.0.1:4173). Untuk menjalankan ulang h
 ## Coba dalam tiga menit
 
 1. Pilih **Makanan** di Bandung, buka Ayam Geprek Sambal Bawang, tambah Es Teh Manis, lalu masuk atau pilih **Daftar pembeli** dan buat pesanan. Totalnya Rp23.000. Statusnya muncul di **Pesanan**.
-2. Pesanan pembeli di lapak contoh otomatis selesai sebagai simulasi. Coba lihat **Struk** lalu keluar dari akun pembeli. Untuk simulasi pelapak, pilih **Masuk Mitra → Coba demo**, pilih Geprek Bu Tini lalu **Buka lapak contoh**. Simulasi pelapak memiliki catatan sendiri dan berakhir saat keluar.
+2. Di lapak contoh, pilih **Periksa lokasi** dan izinkan GPS. Jika jarak ke titik simulasi maksimal 30 km, lanjutkan dan konfirmasi pesanan. Pesanan otomatis selesai sebagai simulasi. Coba lihat **Struk** lalu keluar dari akun pembeli. Untuk simulasi pelapak, pilih **Masuk Mitra → Coba demo**, pilih Geprek Bu Tini lalu **Buka lapak contoh**. Simulasi pelapak memiliki catatan sendiri dan berakhir saat keluar.
 3. Pilih **Catat pesanan**, pilih WhatsApp atau Instagram, lalu tekan **Pakai contoh chat** atau tempel pesan berikut.
 
 ```text
@@ -39,7 +39,7 @@ Periksa jumlah dan total Rp41.000. Simpan setelah benar. Untuk pembeli yang data
 - Sesi pelapak dan demo membuka portal Mitra. Untuk berbelanja, keluar dulu. **Tren lokal** di `/mitra/tren` menampilkan posisi lapak dan lima teratas di kota dan jenis usaha yang sama selama tujuh hari. Penjualan contoh dipisahkan dari lapak asli. Tidak ada kontak pembeli atau rincian pesanan pesaing.
 - **Pengaturan** di `/mitra/pengaturan` berisi profil, Instagram, TikTok, Facebook, perizinan, pembayaran pesanan, langganan dan QR lapak. Semua pelapak asli bisa menyalin tautan dan mencetak poster QR. Cetak ulang jika alamat situs berpindah. QR katalog berbeda dari QRIS pembayaran.
 - Pelapak dapat melengkapi NIB dari pendaftaran atau pengaturan dan keterangan asal serta izin per item dari katalog. Baca [panduan moderasi dan batas pemeriksaan otomatis](PANDUAN-MODERASI.md). Penggunaan NIB wajib ditinjau admin. Tenggat sementara enam bulan tidak menggantikan izin khusus.
-- Pembeli yang masuk dapat memilih **Laporkan lapak** pada detail dan melihat jawaban di **Akun pembeli → Tiket laporan saya**. Pelapak bisa meminta peninjauan lewat **Pengaturan → Bantuan & peninjauan**. Atur `SUPPORT_EMAIL` di lingkungan layanan untuk kontak publik. Tetapkan operator dan waktu tanggap sebelum membuka layanan.
+- Pembeli yang masuk dapat memilih **Laporkan lapak** pada detail dan melihat jawaban di **Akun pembeli → Tiket laporan saya**. Pelapak bisa melaporkan bug, kendala pembayaran, langganan atau meminta peninjauan lewat **Pengaturan → Bantuan & tiket**. Pilih jenis kendala, jelaskan masalah, lalu cek jawaban di riwayat. Setiap lapak dapat memiliki satu tiket bantuan terbuka. Jangan sertakan kredensial atau data pribadi. Atur `SUPPORT_EMAIL` di lingkungan layanan untuk kontak publik. Tetapkan operator dan waktu tanggap sebelum membuka layanan.
 
 ## Lokasi dan pembayaran
 
@@ -48,7 +48,7 @@ Periksa jumlah dan total Rp41.000. Simpan setelah benar. Untuk pembeli yang data
 - Untuk pengantaran atau kunjungan, pin perangkat menjadi tujuan. Lengkapi alamat dan patokan. Lapak melihat pin dan alamat selama pesanan aktif. Saat pesanan selesai atau batal, kedua isian dihapus dari tabel transaksi aktif. Untuk ambil sendiri, hanya jarak yang dicatat. Sepakati biaya perjalanan dengan pelapak sebelum transfer. Harga item, laporan dan struk tidak memasukkan ongkos perjalanan.
 - Pilih COD, QRIS atau transfer sesuai pengaturan lapak. Setelah konfirmasi pesanan, bayar melalui bank atau dompet digital ke tujuan yang muncul. Cocokkan nama penerima. Gunakan **Lanjut bayar** di Pesanan saya bila dialog ditutup. Pilih **Saya sudah bayar** dan lampirkan gambar bukti jika perlu. Hindari data pribadi. Bukti hanya tersedia bagi pemesan dan lapak terkait, dan dihapus dari pesanan setelah pengecekan.
 - Lapak membuka **Cek pembayaran** dan mencocokkan transaksi di rekening atau aplikasi QRIS. Pilih **Belum masuk** untuk meminta pembeli memeriksa kembali, atau **Dana sudah masuk** untuk melanjutkan. Kode WhatsApp tetap berlaku untuk pesanan pertama. COD dikonfirmasi saat serah terima. Untuk pesanan yang sudah dibayar, koordinasikan masalah langsung dengan penjual. Tidak ada pengembalian dana otomatis.
-- Simulasi di lapak contoh dan pencatatan manual pelapak tetap terpisah dari pemesanan GPS dan pembayaran pelanggan.
+- Lapak contoh memakai pin simulasi di pusat kota, dengan batas GPS yang sama untuk makanan dan jasa. Pemeriksaan perpindahan lokasi simulasi disimpan terpisah dari pesanan sungguhan. Simulasi tidak membuat pembayaran. Pencatatan manual pelapak tidak memerlukan GPS pembeli.
 
 ## Laporan dan struk
 
@@ -61,14 +61,29 @@ Periksa jumlah dan total Rp41.000. Simpan setelah benar. Untuk pembeli yang data
 
 ## Jajanin Pro dan ulasan
 
-Pelapak lama dan baru dapat membuka **Mitra → Jajanin Pro** di `/mitra/pro` dan menekan **Aktifkan gratis 14 hari** sekali per lapak. Masa coba dimulai saat ditekan. Harga Rp19.000/bulan dan Rp150.000/tahun hanya informasi. Belum ada pembayaran langganan atau perpanjangan otomatis. Pesanan dan riwayat tetap bebas komisi tanpa kuota paket. Batas keamanan pesanan aktif tetap berlaku.
+Pelapak lama dan baru dapat membuka **Mitra → Jajanin Pro** di `/mitra/pro` dan menekan **Aktifkan gratis 14 hari** sekali per lapak. Masa coba dimulai saat ditekan. Pilihan 1 bulan Rp19.000, 6 bulan Rp99.000, dan 1 tahun Rp150.000 hanya untuk membandingkan biaya. Harga tetap tersedia di Pengaturan setelah Pro aktif. Belum ada pembayaran langganan atau perpanjangan otomatis. Pesanan dan riwayat tetap bebas komisi tanpa kuota paket. Batas keamanan pesanan aktif tetap berlaku.
 
 - Gratis mencakup 15 item, laporan dasar, CSV, struk, COD, QRIS dan transfer. Saat Pro habis, semua item yang sudah dibuat tetap bisa dijual dan diedit. Riwayat HPP tetap bisa dibaca.
 - Pro membuka katalog tanpa batas, deskripsi paket, tiga foto tambahan dan tautan video Reels atau TikTok. Pemutar pihak ketiga dimuat setelah pembeli mengetuk **Video**. Ketersediaan video mengikuti izin platform. Banner, dua kontak tambahan dan pesan awal WhatsApp diatur di halaman Pro. Lencana Pro mengikuti masa aktif dan terpisah dari pemeriksaan identitas usaha oleh admin.
-- Semua pelapak dapat memilih **Profil lapak → Unggah logo** dan menyimpan gambar PNG, JPG, atau WebP sampai 1 MB. Logo muncul di profil publik, dashboard, dan struk baru. Logo pada struk mengikuti waktu transaksi selesai. Untuk struk lama tanpa logo, pelapak bisa memakai logo sekarang saat mencetak ulang tanpa mengubah arsip.
+- Semua pelapak dapat memilih **Profil lapak → Unggah logo** dan menyimpan gambar PNG, JPG, atau WebP sampai 1 MB. Logo dapat diperbesar di detail lapak dan dasbor Mitra. Logo juga muncul di struk baru. Logo pada struk mengikuti waktu transaksi selesai. Untuk struk lama tanpa logo, pelapak bisa memakai logo sekarang saat mencetak ulang tanpa mengubah arsip.
 - Di **Jajanin Pro → Kalkulator HPP**, hubungkan satu hitungan dengan satu item. Biaya per unit disalin ketika transaksi selesai selama Pro aktif. Perubahan berikutnya tidak mengubah transaksi lama. Laporan menampilkan omzet dikurangi HPP hanya untuk item yang memiliki catatan biaya. Estimasi ini belum mengurangi biaya yang tidak dimasukkan pelapak. Jam ramai mengikuti jam masuk pesanan yang selesai pada periode terpilih. Pembeli berulang dihitung dari pesanan online. Excel dan cetak PDF mengikuti filter periode dan item tanpa menyertakan kontak pembeli.
 - Di **Pesanan saya**, pembeli dapat memberi 1–5 bintang dan komentar opsional satu kali per pesanan selesai miliknya. Pesanan contoh, pesanan manual, dan pemilik dengan nomor yang sama tidak dapat memberi ulasan. Nilai dan komentar terlihat di detail lapak untuk semua paket. Nama, nomor pesanan dan kontak pembeli tidak dikirim melalui API ulasan publik. Filter teks tidak bisa menjamin komentar bebas data pribadi.
 - Slot **Lapak pilihan di sekitarmu** terpisah dari peringkat penjualan. Urutan jarak memakai koordinat di browser. Paket tidak menambah skor penjualan atau bintang.
+
+### Panduan Mitra dan admin
+
+- Di **Pengaturan → Mulai panduan**, ikuti sorotan pembayaran dan layanan, QRIS, laporan, CSV, dan bantuan. Lapak tanpa item juga bisa memulai dari halaman Pesanan. Panduan dapat ditutup kapan saja tanpa menyimpan perubahan atau mengunduh laporan.
+- Portal admin terpisah di `/admin`. Aktifkan HTTPS dan `SECURE_COOKIE=1` di produksi. Tidak ada akun bawaan atau pendaftaran admin lewat web. Gunakan terminal VM privat tanpa rekaman dan satu akun per petugas. Ganti `nama-admin` dengan nama akun unik.
+
+```sh
+cd ~/.local/share/jajanin-cd/current
+node --env-file="$HOME/jajanin/.env" server/operator.mjs create nama-admin
+```
+
+1. Simpan kata sandi acak di pengelola kata sandi. Masukkan kunci yang muncul secara manual ke aplikasi autentikator berbasis waktu, 6 digit, SHA-1, 30 detik. Ketik kode pertama di terminal. Akun hanya dibuat setelah kode cocok. Jangan kirim isi terminal kepada siapa pun.
+2. Tunggu kode berikutnya untuk masuk ke `/admin`. Sesi berlaku 30 menit dan login baru menggantikan sesi sebelumnya. Gunakan **Keluar** saat selesai. Jika perangkat hilang atau rahasia terpapar, jalankan perintah di atas dengan `rotate` sebagai pengganti `create` untuk mengganti kedua faktor, atau `disable` untuk mencabut akses. Keduanya mengakhiri sesi lama. Lindungi terminal VM dan cadangan database.
+3. **Lapak** menampilkan status perizinan, jumlah item, status QRIS, transfer, dan Pro. Sebelum menangguhkan, membuka penangguhan atau mencabut Pro, periksa bukti, masukkan alasan dan ketik ulang kode lapak. Pencabutan mengakhiri sisa masa aktif saat ini termasuk bonus, mempertahankan riwayat masa coba, dan tidak mengubah verifikasi usaha. Bonus baru tetap mengikuti aturan referral.
+4. Di `/admin/tiket`, cari nomor tiket, nama atau kode lapak, atau kategori. Baca kendala lalu kirim jawaban akhir setelah ditangani. Jawaban hanya muncul di akun pelapor. Gunakan **Perbarui** untuk memeriksa antrean. Belum ada pemberitahuan otomatis. Tindakan panel dan perubahan akun admin dicatat di `/admin/aktivitas`.
 
 ### Undangan dan verifikasi manual
 
@@ -76,7 +91,7 @@ Pelapak membagikan tautan dari halaman Pro sebelum teman mendaftar. Kode hanya d
 
 Pengundang mendapat 7 hari per undangan valid pertama dan kedua, 14 hari untuk ketiga sampai kelima, lalu 21 hari per undangan beserta lencana Pelopor Komunitas mulai yang keenam. Maksimal 90 hari bonus dalam enam bulan berjalan. Sisa bonus yang melampaui batas menghasilkan satu voucher diskon 50% per undangan terkait. Voucher belum bisa dipakai sampai pembayaran dibuka.
 
-Verifikasi dijalankan oleh operator tepercaya di terminal privat VM. Tidak ada halaman atau endpoint admin publik. Jalankan dari direktori rilis dengan konfigurasi database layanan. Hasil daftar memuat nomor kontak. Jangan menyimpan hasil di log publik atau mengirimkannya ke chat.
+Verifikasi dijalankan oleh operator tepercaya di terminal privat VM. Menu verifikasi manual ini hanya tersedia di terminal. Perintah `revoke` di bawah mencabut verifikasi. Untuk mengakhiri langganan gunakan **Cabut Pro** di panel admin. Jalankan dari direktori rilis dengan konfigurasi database layanan. Hasil daftar memuat nomor kontak. Jangan menyimpan hasil di log publik atau mengirimkannya ke chat.
 
 ```sh
 cd ~/.local/share/jajanin-cd/current

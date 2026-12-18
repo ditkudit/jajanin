@@ -1,3 +1,4 @@
+import { adminTables } from './admin-auth.js'
 import { checkoutTables } from './checkout.js'
 import { notificationTables } from './notifications.js'
 import { reviewTables } from './reviews.js'
@@ -38,6 +39,7 @@ export function openSQLite(file) {
     ...reviewTables,
     ...proTables,
     ...safetyTables,
+    ...adminTables,
   ])
     db.exec(ddl)
 
@@ -157,6 +159,7 @@ export async function openStore(file, env, schema) {
       ...reviewTables,
       ...proTables,
       ...safetyTables,
+      ...adminTables,
     ])
       await sql.unsafe(ddl)
     return {

@@ -304,7 +304,12 @@ export function Reports({ shop, orders, products, open, pro }) {
             Tutup contoh
           </button>
         ) : (
-          <button className="primary" disabled={!rows.length} onClick={() => setExporting(true)}>
+          <button
+            className="primary"
+            data-guide="csv"
+            disabled={!rows.length}
+            onClick={() => setExporting(true)}
+          >
             <Download />
             Ekspor CSV
           </button>
@@ -331,7 +336,7 @@ export function Reports({ shop, orders, products, open, pro }) {
         </div>
       )}
       <div className="reportFilters spread wrap">
-        <div className="periodToggle" role="group" aria-label="Periode laporan">
+        <div className="periodToggle" data-guide="period" role="group" aria-label="Periode laporan">
           {['Harian', 'Mingguan', 'Bulanan', 'Tahunan'].map((t) => (
             <button
               key={t}

@@ -824,6 +824,9 @@ dialog {
   box-shadow: 0 20px 80px #210e061c;
   scrollbar-width: thin;
 }
+body:has(dialog[open]) {
+  overflow: hidden;
+}
 dialog::backdrop {
   background: #21170f66;
   backdrop-filter: blur(3px);
@@ -2011,9 +2014,38 @@ h2,
   border: 1px solid var(--line);
   background: white;
 }
-.contact .shopLogo + .muted {
-  flex: 1;
+.shopTitle {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.modalHead:has(.shopTitle) {
+  margin-bottom: 12px;
+}
+.modalHead:has(.shopTitle) h2 {
   min-width: 0;
+}
+.shopTitle .shopLogo {
+  width: clamp(68px, 20vw, 86px);
+  height: clamp(68px, 20vw, 86px);
+  border-radius: 18px;
+}
+.zoomLogo {
+  cursor: zoom-in;
+  flex: none;
+  padding: 0;
+  border-radius: 16px;
+}
+.fullLogo {
+  width: 100%;
+  max-height: 65dvh;
+  object-fit: contain;
+  display: block;
+}
+.partnerTop .shopLogo {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
 }
 .logoEditor {
   background: #faf9f6;
@@ -2054,9 +2086,9 @@ h2,
 }
 @media (max-width: 685px) {
   .partnerTop .shopLogo {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
+    width: 52px;
+    height: 52px;
+    border-radius: 13px;
   }
   .partnerTop h2,
   .partnerTop p {

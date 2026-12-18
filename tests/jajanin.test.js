@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { seedOperator } from './operator.mjs'
+import { totp } from '../server/admin-auth.js'
 import { createHmac } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
@@ -69,8 +71,8 @@ async function* events(response) {
   }
 }
 
-async function setup(t, env = {}) {
-  const handle = await testApp(env)
+async function setup(t, env = {}, initialize) {
+  const handle = await testApp(env, initialize)
   const server = createServer(handle)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(async () => {
@@ -1205,6 +1207,83 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   assert.equal((await seller('dashboard')).recipes[0].name, recipe.name)
 })
 
+test('Admin terpisah, TOTP sekali pakai, tiket, penangguhan dan pencabutan Pro tercatat', async (t) => {
+  assert.equal(totp(Buffer.from('12345678901234567890'), 1), '287082')
+  const operator = seedOperator(),
+    client = await setup(t, { DEMO: '0' }, operator.initialize)
+  const seller = client(),
+    admin = client(),
+    buyer = client()
+  await seller('access', credentials)
+  await seller('pro/trial', {})
+  await buyer('buyer', {
+    mode: 'register',
+    name: 'Dewi',
+    phone: '081211111111',
+    password: 'buyer123456',
+  })
+  const headers = { 'X-Jajanin-Admin': '1' }
+  const tool = (path, body, code = 200) => admin('admin/' + path, body, code, headers)
+  await seller('admin/shops', undefined, 401, headers)
+  await buyer('admin/tickets', undefined, 401, headers)
+  await admin('admin/session', undefined, 401, { ...headers, cookie: 'jajan_admin=' + 'a'.repeat(64) })
+  await admin('admin/login', operator.credentials(), 403)
+  await admin('admin/login', operator.credentials(), 403, {
+    ...headers,
+    origin: 'https://other.invalid',
+  })
+  const auth = operator.credentials()
+  await tool('login', { ...auth, password: 'invalid' }, 401)
+  await tool('login', { ...auth, code: 'invalid' }, 401)
+  await tool('login', auth)
+  await tool('login', auth, 401)
+  await admin('dashboard', undefined, 401)
+  assert.equal((await tool('session')).login, auth.login)
+  const {
+    rows: [shop],
+  } = await tool('shops?q=warung')
+  assert.ok(shop.ends > Date.now())
+  assert.equal(shop.phone, undefined)
+  const { ends, code } = shop
+  await seller('appeal', { reason: 'unknown', note: 'test' }, 400)
+  const { id } = await seller('appeal', { reason: 'Bug atau error', note: 'CSV tidak bisa dibuka' })
+  const {
+    rows: [ticket],
+  } = await tool('tickets')
+  assert.equal(ticket.id, id)
+  assert.equal(ticket.merchant, 1)
+  const answer = { operator: auth.login, code, id, reply: 'Coba unduh ulang laporan CSV.' }
+  await tool('resolve', { ...answer, id: 'wrong' }, 409)
+  await tool('resolve', answer)
+  await tool('resolve', answer, 409)
+  assert.equal((await seller('tickets'))[0].reply, answer.reply)
+  assert.deepEqual(await buyer('tickets'), [])
+  assert.equal((await tool('tickets?status=done')).rows.length, 1)
+  const revoke = {
+    operator: auth.login,
+    code,
+    action: 'revoke',
+    confirm: code,
+    ends,
+    reason: 'Atas permintaan pelapak',
+  }
+  await tool('shop', { ...revoke, operator: 'akun-lain' }, 401)
+  await tool('shop', { ...revoke, confirm: '' }, 400)
+  await tool('shop', { ...revoke, ends: 0 }, 409)
+  await tool('shop', revoke)
+  await tool('shop', revoke, 409)
+  assert.equal((await seller('dashboard')).pro.active, false)
+  await seller('pro/trial', {}, 409)
+  await seller('recipe', recipe, 403)
+  await tool('shop', { ...revoke, action: 'pause', paused: null })
+  const paused = (await tool('shops')).rows[0].paused
+  assert.ok(paused)
+  await tool('shop', { ...revoke, action: 'resume', paused })
+  assert.equal((await tool('history')).rows.length, 4)
+  await tool('logout', {})
+  await tool('shops', undefined, 401)
+})
+
 test('Satu peran per sesi termasuk demo, tanpa akses silang riwayat dan struk', async (t) => {
   const client = await setup(t)
   const call = client()
@@ -1223,7 +1302,18 @@ test('Satu peran per sesi termasuk demo, tanpa akses silang riwayat dan struk', 
     items: [{ id: product.id, qty: 1, price: product.price }],
   }
   await call('buy', { ...payload, requestId: undefined }, 400)
+  await call('buy', payload, 409)
+  const fromMetro = (shop) => ({
+    shop,
+    position: { lat: -5.113, lng: 105.307, accuracy: 17, timestamp: Date.now() },
+  })
+  const other = client()
+  await other('buyer', { ...account, phone: '081211114444' })
+  for (const shop of ['contoh-9', 'jasa-Jakarta-0'])
+    assert.match((await other('location', fromMetro(shop), 403)).error, /30 km/)
+  payload.ticket = (await call('location', locationAtShop(demo.id))).ticket
   const simulated = await call('buy', payload)
+  await call('buy', { ...payload, requestId: 'another-demo' }, 409)
   await call('reviews', { order: simulated.id, stars: 5 }, 403)
   assert.deepEqual(await call('buy', payload), { ...simulated, replayed: true })
   const receipt = 'receipt?id=' + simulated.id

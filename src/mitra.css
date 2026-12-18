@@ -98,7 +98,7 @@
   color: var(--strong);
 }
 .settingsList small,
-.billingRates small {
+.packageChoice small {
   display: block;
   font-weight: 500;
   margin-top: 3px;
@@ -154,21 +154,21 @@
   font-size: 13px;
   padding-top: 5px;
 }
-.billingRates {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  background: #f8f8f5;
-  border-radius: 14px;
-  padding: 12px 0;
+.settingsList [data-guide='paymentSettings'] {
+  background: var(--soft);
+  border-radius: 15px;
+  padding: 16px 12px;
+  margin: 14px 0 6px;
 }
-.billingRates div {
-  padding: 0 16px;
+.settingsList [data-guide='paymentSettings'] .settingsIcon {
+  color: white;
+  background: var(--strong);
 }
-.billingRates div + div {
-  border-left: 1px solid var(--line);
+.settingsList [data-guide='paymentSettings'] + button {
+  border: 0;
 }
-.billingRates b {
-  font: 850 19px var(--round);
+.partnerTop .zoomLogo {
+  margin-right: 4px;
 }
 .helpRules summary {
   cursor: pointer;
@@ -794,5 +794,91 @@
   }
   .loginLayout .tabs {
     gap: 12px;
+  }
+}
+dialog.guide[open] {
+  display: block;
+  animation: none;
+  inset: 0;
+  margin: 0;
+  position: fixed;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  box-shadow: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: hidden;
+}
+.guide::backdrop {
+  backdrop-filter: none;
+  background: transparent;
+}
+.guideRing {
+  position: absolute;
+  border: 3px solid #ffce72;
+  box-shadow: 0 0 0 250vmax #081d1bc2;
+  border-radius: 16px;
+}
+.guideCard {
+  width: min(350px, 100% - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  position: absolute;
+  top: 20%;
+  left: 12px;
+  background: white;
+  padding: 18px;
+  border-radius: 20px;
+  gap: 14px;
+}
+.guideCard b,
+.guideCard .link {
+  font-size: 12px;
+}
+.guideCard b {
+  color: var(--strong);
+}
+.guideCard p {
+  font-size: 14px;
+  margin-top: 6px;
+  line-height: 1.5;
+}
+.guideCard .primary {
+  font-size: 13px;
+  min-height: 40px;
+  padding: 10px 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .guideCard {
+    animation: come 0.18s ease-out;
+  }
+}
+
+.partnerTop .primary .recordShort {
+  display: inline;
+  margin-left: 0;
+}
+@media (max-width: 455px) {
+  .partnerTop .primary .recordShort {
+    display: none;
+  }
+  .partnerTop .primary {
+    padding: 0;
+    width: 38px;
+    height: 38px;
+    min-height: 0;
+    border-radius: 14px;
+  }
+  .partnerTop .zoomLogo {
+    margin-right: 3px;
+  }
+  .partnerTop .shopHeading {
+    flex-wrap: wrap;
+  }
+  .partnerTop:has(.noticeBell) h2,
+  .partnerTop:has(.noticeBell) p {
+    white-space: normal;
+    overflow: visible;
   }
 }

@@ -19,7 +19,7 @@ import {
 import regions from '../server/regions.json'
 import { Modal, api, useAction, Chat } from './common'
 import { resizePhoto } from './photos'
-import { logoLimit, networks, reportReasons } from './domain'
+import { logoLimit, networks, reportReasons, ticketTopics } from './domain'
 
 export const maps = (s) =>
   'https://www.google.com/maps/search/?api=1&query=' +
@@ -292,33 +292,46 @@ export function SupportTickets({ seller = false, support, close }) {
     run(load)
   }, [])
   return (
-    <Modal title={seller ? 'Bantuan & peninjauan' : 'Tiket laporan saya'} close={close}>
+    <Modal title={seller ? 'Bantuan & tiket' : 'Tiket laporan saya'} close={close}>
       <div className="stack">
         {seller && rows && !rows.some((r) => !r.resolved) && (
           <form
             className="stack"
             onSubmit={(e) => {
               e.preventDefault()
-              const note = new FormData(e.currentTarget).get('note')
+              const { reason, note } = Object.fromEntries(new FormData(e.currentTarget))
               run(async () => {
-                await api('appeal', { note })
+                await api('appeal', { reason, note })
                 await load()
               })
             }}
           >
             <label>
-              Minta peninjauan admin
+              Jenis kendala
+              <select name="reason">
+                {ticketTopics.map((topic) => (
+                  <option key={topic}>{topic}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Detail kendala
               <textarea
                 name="note"
                 required
                 maxLength={300}
-                placeholder="Jelaskan kendala atau nama item yang salah ditolak. Jangan tulis data pribadi atau OTP."
+                placeholder="Tulis langkah, waktu kejadian, dan pesan error. Jangan kirim kata sandi, OTP, atau data pribadi."
               />
             </label>
             <button className="primary" disabled={busy}>
               Kirim tiket
             </button>
           </form>
+        )}
+        {seller && rows?.some((r) => !r.resolved) && (
+          <p className="notice">
+            Tiketmu sedang ditinjau. Kamu bisa membuka tiket baru setelah admin menjawab.
+          </p>
         )}
         {!seller && <p>Untuk membuat laporan, buka detail lapak dan pilih Laporkan lapak.</p>}
         {support && (
@@ -424,7 +437,6 @@ export function Contact({ shop, buyer }) {
   return (
     <section className="contact">
       <div className="spread wrap">
-        {shop.logo && <img className="shopLogo" alt={'Logo ' + shop.name} src={shop.logo} />}
         <span className="muted">
           {shop.kind} · {shop.area}, {shop.city}
         </span>
@@ -439,7 +451,11 @@ export function Contact({ shop, buyer }) {
           {shop.address || shop.area}, {shop.city}
           {shop.province ? ', ' + shop.province : ''}
           <small>
-            {shop.lat == null ? 'Cari kawasan di Google Maps' : 'Lihat titik di Google Maps'}
+            {shop.example
+              ? 'Titik simulasi di pusat kota'
+              : shop.lat == null
+                ? 'Cari kawasan di Google Maps'
+                : 'Lihat titik di Google Maps'}
           </small>
         </span>
         <ExternalLink size={16} />
