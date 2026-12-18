@@ -6,6 +6,14 @@ import { postgresTest, isolatedTarget } from './database.mjs'
 import { enroll, member, settle, planInfo, decorate } from '../server/pro.js'
 import { administer } from '../server/pro-admin.mjs'
 import { reviewSummary } from '../server/reviews.js'
+import {
+  reportShop,
+  submitPermit,
+  checkTrade,
+  tickets,
+  checkMedia,
+  checkIdentity,
+} from '../server/safety.js'
 
 const day = 86400000
 async function fixture(t) {
@@ -39,6 +47,38 @@ async function shop(db, n, reference, ip = 'ip-' + n) {
   const { code } = await member(db, row)
   return { ...row, code }
 }
+
+test('Pemeriksaan izin, pembekuan dan jawaban tiket dibatasi pada lapak yang ditinjau', async (t) => {
+  const store = await fixture(t)
+  await store.transaction(async (db) => {
+    const a = await shop(db, 1),
+      b = await shop(db, 2)
+    const now = Date.now()
+    await submitPermit(db, a.id, '1234567890123', now, true)
+    await submitPermit(db, b.id, '', now, true)
+    const result = await reportShop(db, { note: 'Banding' }, null, () => {}, 'ip', now, a)
+    assert.equal((await administer(db, 'reports'))[0].id, result.id)
+    await assert.rejects(administer(db, 'resolve', b.code, result.id, 'Diperiksa'))
+    await administer(db, 'resolve', a.code, result.id, 'Diperiksa')
+    assert.equal((await tickets(db, null, a))[0].reply, 'Diperiksa')
+    assert.equal((await administer(db, 'reports')).length, 0)
+    await assert.rejects(administer(db, 'approve-permit', a.code, '--izin-diperiksa'))
+    await administer(db, 'confirm-phone', a.code, a.phone)
+    await administer(db, 'approve-permit', a.code, '--izin-diperiksa')
+    await db.run('UPDATE shop_permits SET deadline=?', now - 1)
+    await checkTrade(db, a)
+    await assert.rejects(checkTrade(db, b))
+    await administer(db, 'pause', a.code, '--kasus-diperiksa')
+    await assert.rejects(checkTrade(db, a))
+    await assert.rejects(checkMedia(db, { shop: a.id }, b))
+    await assert.rejects(checkIdentity(db, { ...b, phone: a.phone }))
+    await checkIdentity(db, b)
+    await assert.rejects(submitPermit(db, b.id, '1234567890123', now))
+    await administer(db, 'resume', a.code, '--kasus-diperiksa')
+    await checkTrade(db, a)
+    assert.ok((await administer(db, 'permits')).find((row) => row.code === a.code).cleared)
+  })
+})
 
 async function sales(db, row, buyers = ['a', 'b', 'a']) {
   for (const i of [0, 1, 2]) {

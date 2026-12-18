@@ -1,6 +1,4 @@
 import React, { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { QRCodeSVG } from 'qrcode.react'
 import {
   ArrowRight,
   Check,
@@ -8,13 +6,11 @@ import {
   Copy,
   Crown,
   Gift,
-  Printer,
-  QrCode,
   Store,
   Calculator,
   LockKeyhole,
 } from 'lucide-react'
-import { api, useAction, Wordmark } from './common'
+import { api, useAction } from './common'
 import { StoreReviews } from './reviews'
 import { price, proTerms } from './domain'
 import './pro.css'
@@ -199,47 +195,7 @@ function Branding({ plan, save }) {
   )
 }
 
-function Poster({ shop }) {
-  const [print, setPrint] = useState(false)
-  const url = location.origin + (shop.kind === 'Jasa' ? '/jasa' : '/makanan') + '?lapak=' + shop.id
-  useEffect(() => {
-    if (print) {
-      window.print()
-      setPrint(false)
-    }
-  }, [print])
-  return (
-    <section className="panel stack">
-      <h3 className="row">
-        <QrCode size={20} />
-        QR lapak
-      </h3>
-      <div className="row">
-        <QRCodeSVG value={url} size={96} style={{ flexShrink: 0 }} />
-        <p>Pajang di kasir supaya pelanggan bisa langsung melihat katalog dan ulasan.</p>
-      </div>
-      <button className="secondary" onClick={() => setPrint(true)}>
-        <Printer size={17} />
-        Cetak poster QR
-      </button>
-      {print &&
-        createPortal(
-          <div className="printSlip poster">
-            <Wordmark compact />
-            <h1>{shop.name}</h1>
-            <p>
-              {shop.area} · {shop.city}
-            </p>
-            <QRCodeSVG value={url} size={300} marginSize={4} />
-            <h2>Pindai untuk pesan</h2>
-          </div>,
-          document.body,
-        )}
-    </section>
-  )
-}
-
-export function ProPage({ shop, after, notify, ends, children }) {
+export function ProPage({ shop, after, notify, ends, children, go }) {
   const [plan, setPlan] = useState(null)
   const [hpp, setHpp] = useState(location.hash === '#hpp')
   function selectCalculator(on) {
@@ -315,6 +271,9 @@ export function ProPage({ shop, after, notify, ends, children }) {
             <strong>{price(proTerms.yearly)}</strong> / tahun
           </span>
           <small>Pembayaran belum dibuka</small>
+          <button className="subscriptionLink" onClick={() => go('/mitra/pengaturan')}>
+            Pengaturan langganan <ArrowRight size={14} />
+          </button>
         </div>
       </section>
       {error}
@@ -348,7 +307,7 @@ export function ProPage({ shop, after, notify, ends, children }) {
                   ['Laporan', 'Omzet & CSV', 'Laba, jam ramai, pembeli berulang, Excel & PDF'],
                   ['Foto per item', '1', '4 + video & isi paket'],
                   ['WhatsApp', '1 nomor', '3 nomor & pesan awal'],
-                  ['Tampilan lapak', 'Profil & logo', 'Banner promo, poster QR, slot pilihan'],
+                  ['Tampilan lapak', 'Logo, sosmed & QR', 'Juga banner, lencana Pro & slot pilihan'],
                   ['Struk', 'Cetak & PDF', 'Juga bisa dibagikan via WhatsApp'],
                 ].map((row) => (
                   <div key={row[0]}>
@@ -380,7 +339,6 @@ export function ProPage({ shop, after, notify, ends, children }) {
           </div>
           <div className="stack">
             <Invitations {...{ plan, notify }} />
-            {plan.active && <Poster shop={shop} />}
           </div>
         </div>
       )}

@@ -47,6 +47,7 @@ import {
 } from 'lucide-react'
 import {
   api,
+  ProBadge,
   BrandLoading,
   Wordmark,
   watchSession,
@@ -211,6 +212,11 @@ function App() {
     timer.current = setTimeout(() => setMessage(''), 3200)
   }
   const refresh = useRefresh('state', (next) => {
+    if (next.redirect === '/mitra') {
+      setData(null)
+      location.replace('/mitra')
+      return
+    }
     if (lastBuyer.current && lastBuyer.current !== next.buyer?.id) {
       show(null)
       setCart(null)
@@ -623,6 +629,7 @@ function App() {
                           </span>
                         </button>
                         <div className="row wrap">
+                          {shop.pro && <ProBadge />}
                           <Rating shop={shop} />
                           {nearby && Number.isFinite(distanceTo(shop, position)) && (
                             <small>
@@ -702,7 +709,10 @@ function App() {
                   <span className="index">{String(i + 1).padStart(2, '0')}</span>
                   <ItemImg p={items[0]} />
                   <div className="grow">
-                    <strong>{shop.name}</strong>
+                    <div className="shopHeading">
+                      <strong>{shop.name}</strong>
+                      {shop.pro && <ProBadge />}
+                    </div>
                     <Rating shop={shop} />
                     <p>
                       {shop.area} · {items.reduce((a, b) => a + b.sold, 0)} dipesan
@@ -800,9 +810,11 @@ function App() {
             )}
           </>
         )}
-        {page === 'Akun pembeli' && !blocked && <Account buyer={data.buyer} done={refresh} go={go} />}
+        {page === 'Akun pembeli' && !blocked && (
+          <Account buyer={data.buyer} done={refresh} go={go} support={data.support} />
+        )}
       </main>
-      <BuyerFooter onGuide={(topic) => show({ type: 'guide', topic })} />
+      <BuyerFooter support={data.support} onGuide={(topic) => show({ type: 'guide', topic })} />
       {modal?.type === 'review' && (
         <ReviewForm
           {...modal}
@@ -1166,10 +1178,26 @@ function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
       />
     )
   return (
-    <Modal title={review ? (data.buyer ? 'Periksa pesanan' : 'Akun pembeli') : shop.name} close={close}>
+    <Modal
+      title={
+        review ? (
+          data.buyer ? (
+            'Periksa pesanan'
+          ) : (
+            'Akun pembeli'
+          )
+        ) : (
+          <span className="shopHeading">
+            {shop.name}
+            {shop.pro && <ProBadge />}
+          </span>
+        )
+      }
+      close={close}
+    >
       {!review && (
         <>
-          <Contact shop={shop} />
+          <Contact shop={shop} buyer={data.buyer} />
           <StoreReviews shop={shop} />
         </>
       )}

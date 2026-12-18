@@ -12,6 +12,7 @@ import { ingest } from '../server/webhook.js'
 import { calculate, extract } from '../src/domain.js'
 import { testApp } from './database.mjs'
 import { salesInsights, shopZone } from '../src/sales.js'
+import { risk, deadlineFrom } from '../server/safety.js'
 
 const menu = [
   { id: 'a', name: 'Mie Ayam Bakso', aliases: ['mie ayam'] },
@@ -223,11 +224,11 @@ test('Favorit terikat ke pembeli meski sesi kedaluwarsa, atau berganti ke demo d
   assert.equal(expired.buyer, null)
   assert.deepEqual(expired.favorites, [])
   await user('access', demo)
-  assert.deepEqual((await user('state')).favorites, [])
+  assert.deepEqual(await user('state'), { redirect: '/mitra' })
   await user('favorites', row, 401)
   await user('access', { mode: 'logout' })
   await user('access', credentials)
-  assert.deepEqual((await user('state')).favorites, [])
+  assert.deepEqual(await user('state'), { redirect: '/mitra' })
   await user('favorites', row, 401)
   await user('access', { mode: 'logout' })
   await user('buyer', { ...buyer, mode: 'login' })
@@ -266,6 +267,140 @@ test('Logo lapak gratis divalidasi, bisa diganti dan tetap tersimpan di struk la
   assert.equal((await seller('pro/plan')).active, false)
 })
 
+test('Filter penawaran membedakan minuman tradisional dari barang berisiko', () => {
+  for (const item of [
+    'Miras murah',
+    'V0dka 700ml',
+    'g.a.n.j.a',
+    'sab\u200bu',
+    'jualvape',
+    'M I N U M A N  K E R A S',
+    'rokok elektrik',
+    'jasa suntik',
+    'Tramadol',
+    'S4BU',
+  ])
+    assert.ok(risk(item), item)
+  for (const item of [
+    'Bir pletok',
+    'Bir Kocok Bogor',
+    'Es teh',
+    'Nasi goreng',
+    'Shabu-shabu',
+    'Cuci sepatu',
+    'Servis HP',
+    'Bengkel panggilan',
+    'Roti sobek',
+    'Sabun cuci',
+    'Seblak rumahan',
+  ])
+    assert.equal(risk(item), '', item)
+  assert.equal(
+    deadlineFrom(Date.parse('2026-08-31T10:00:00+07:00')),
+    Date.parse('2027-02-28T10:00:00+07:00'),
+  )
+})
+test('Filter berlaku untuk usaha, menu, kata kunci dan promo Pro. Laporan tersimpan sekali tanpa memblokir otomatis', async (t) => {
+  const { seller, buyer, shop, other } = await checkoutFixture(t)
+  await other('access', { ...credentials, name: 'Toko miras', username: 'dita' }, 422)
+  await seller('profile', { ...credentials, about: 'Jual narkotika' }, 422)
+  await seller('product', { ...prod, name: 'G.a.n.j.a' }, 422)
+  await seller('product', { ...prod, name: 'Jus', keywords: 'sabu' }, 422)
+  await seller('product', { ...prod, name: 'Urut', description: 'Suntik vitamin' }, 422)
+  await seller('pro/trial', {})
+  await seller('pro/custom', { promo: 'Diskon minuman keras' }, 422)
+  await seller('product', { ...prod, name: 'Jus', details: { bundle: 'vape', gallery: [] } }, 422)
+  await seller('product', { ...prod, name: 'Bir Pletok', origin: 'Indonesia', certificate: 'P-IRT 123' })
+  const report = { shop, reason: 'Barang atau jasa terlarang', note: 'Contoh laporan' }
+  await other('report-shop', report, 401)
+  await seller('report-shop', report, 401)
+  await buyer('report-shop', { ...report, reason: 'Tidak kenal' }, 400)
+  await buyer('report-shop', report)
+  await buyer('report-shop', report, 409)
+  await other('tickets', undefined, 401)
+  await buyer('appeal', { note: 'Banding' }, 401)
+  await seller('appeal', { shop: 'lain', note: 'Nama menu saya keliru ditolak' })
+  const sellerTickets = await seller('tickets')
+  const buyerTickets = await buyer('tickets')
+  assert.equal(sellerTickets.length, 1)
+  assert.equal(buyerTickets.length, 1)
+  assert.notEqual(sellerTickets[0].id, buyerTickets[0].id)
+  assert.equal(sellerTickets[0].name, credentials.name)
+  assert.equal(buyerTickets[0].note, report.note)
+  assert.ok(!JSON.stringify(sellerTickets).includes(report.note))
+  const visible = await other('state')
+  assert.equal(visible.shops.length, 1)
+  assert.equal(visible.products.length, 2)
+  assert.ok(visible.products.some((p) => p.certificate === 'P-IRT 123'))
+  assert.ok(!JSON.stringify(await seller('mitra')).includes(report.note))
+})
+test('Media sosial khusus pemilik, hanya alamat profil resmi dan bisa dihapus. Tren memakai angka publik tanpa data pribadi', async (t) => {
+  const { seller, buyer, shop, other, request } = await checkoutFixture(t)
+  await buyer('social', { Instagram: '@warung' }, 403)
+  for (const bad of [
+    'https://instagram.com.example.org/warung',
+    'https://others.example.org',
+    'javascript:alert(1)',
+    '../foo',
+    'login',
+    '@test?q=a',
+    'a/redirect',
+  ])
+    await seller('social', { Instagram: bad }, 400)
+  await seller('social', {
+    Instagram: 'https://instagram.com/warung.test/',
+    TikTok: '@warung_test',
+    Facebook: 'warung.test',
+  })
+  assert.deepEqual((await other('state')).shops[0].social, {
+    Instagram: 'warung.test',
+    TikTok: 'warung_test',
+    Facebook: 'warung.test',
+  })
+  await seller('social', {})
+  assert.equal((await other('state')).shops[0].social, undefined)
+  await other('trends', undefined, 403)
+  await buyer('trends', undefined, 403)
+  assert.deepEqual(await seller('trends'), { position: 0, entries: [] })
+  const { id } = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })
+  const { code } = (await buyer('state')).orders[0]
+  await seller('status', { id, status: 'Diproses', code })
+  await seller('status', { id, status: 'Selesai', received: true })
+  assert.deepEqual(await seller('trends'), {
+    position: 1,
+    entries: [
+      { name: credentials.name, area: 'Dago', own: true, sold: 1, top: { name: prod.name, sold: 1 } },
+    ],
+  })
+})
+test('NIB privat, batas enam bulan tidak bergeser setelah pengajuan atau login dan transaksi lama tidak hilang', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { seller, buyer, other, request, shop } = await checkoutFixture(t)
+  const nib = '1234567890123'
+  await buyer('permit', { nib }, 403)
+  await seller('permit', { nib: '12' }, 400)
+  const deadline = (await seller('mitra')).owner.permit.deadline
+  const { id } = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })
+  now = deadline - 1000
+  await seller('access', { ...credentials, mode: 'login' })
+  await seller('permit', { nib, cleared: now })
+  assert.equal((await seller('mitra')).owner.permit.deadline, deadline)
+  const state = await other('state')
+  assert.deepEqual(state.shops[0].permit, { cleared: false })
+  assert.ok(!JSON.stringify(state).includes(nib))
+  await buyer('buyer', { mode: 'login', phone: '081200003456', password: 'contoh12345' })
+  const stale = await pickup(buyer, shop)
+  now = deadline + 100
+  assert.equal((await other('state')).products.length, 0)
+  assert.equal((await buyer('state')).orders[0].id, id)
+  await buyer('location', locationAtShop(shop), 403)
+  await buyer(
+    'buy',
+    { ...request, ...stale, note: 'order berbeda', items: [{ ...request.items[0], qty: 2 }] },
+    403,
+  )
+})
 test('Ulasan publik anonim hanya sekali per pesanan selesai milik pembeli', async (t) => {
   const { seller, buyer, other, shop, request } = await checkoutFixture(t)
   const { id } = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })
@@ -1028,7 +1163,7 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   await other('access', { ...credentials, username: 'yuli' })
   assert.equal((await other('dashboard')).recipes.length, 0)
   assert.equal((await other('dashboard')).orders.length, 0)
-  assert.equal((await other('state')).orders.length, 0)
+  assert.deepEqual(await other('state'), { redirect: '/mitra' })
   await other('status', { id, status: 'Diproses' }, 400)
   await seller('status', { id, status: 'Diproses', code })
   await buyer('cancel', { id, reason: 'Jadwal saya berubah' }, 409)
@@ -1116,7 +1251,7 @@ test('Satu peran per sesi termasuk demo, tanpa akses silang riwayat dan struk', 
   await call('buyer', login, 403)
   await call('buy', payload, 401)
   await call('access', demo, 409)
-  assert.equal((await call('state')).buyer, null)
+  assert.deepEqual(await call('state'), { redirect: '/mitra' })
   await call('access', { mode: 'logout' })
   await call('buyer', login)
   await call('access', { ...credentials, mode: 'login' }, 403)
@@ -1221,7 +1356,7 @@ test('Data contoh terpisah per sesi', async (t) => {
   for (const call of [a, b]) await call('access', { mode: 'demo', id: 'contoh-1' })
   await a('recipe', recipe)
   assert.equal((await b('dashboard')).recipes.length, 0)
-  const x = await a('state')
+  const x = await a('mitra')
   const p = x.products[0]
   const { id } = await a('record', {
     requestId: 'demo-record',
@@ -1230,7 +1365,7 @@ test('Data contoh terpisah per sesi', async (t) => {
     items: [{ ...p, qty: 4 }],
   })
   await a('status', { id, status: 'Batal' })
-  assert.equal((await a('state')).products[0].sold, p.sold)
+  assert.equal((await a('mitra')).products[0].sold, p.sold)
   assert.equal((await b('dashboard')).orders.length, 0)
 })
 test('Validasi katalog jasa, lokasi, profil dan batas akses', async (t) => {

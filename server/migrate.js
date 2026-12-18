@@ -2,6 +2,7 @@ import { checkoutTables } from './checkout.js'
 import { notificationTables } from './notifications.js'
 import { reviewTables } from './reviews.js'
 import { proTables } from './pro.js'
+import { safetyTables } from './safety.js'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -32,6 +33,10 @@ const tables = [
   'memberships',
   'invitations',
   'shop_logos',
+  'shop_social',
+  'shop_permits',
+  'item_standards',
+  'shop_reports',
   'sale_costs',
   'product_details',
   'product_gallery',
@@ -105,7 +110,13 @@ export async function importDatabase(db, env, schema = 'jajanin') {
       await tx.unsafe(ddl)
       await tx.unsafe(cancellationTable)
       await tx.unsafe(favoritesTable)
-      for (const statement of [...checkoutTables, ...notificationTables, ...reviewTables, ...proTables])
+      for (const statement of [
+        ...checkoutTables,
+        ...notificationTables,
+        ...reviewTables,
+        ...proTables,
+        ...safetyTables,
+      ])
         await tx.unsafe(statement)
       const counts = {}
       for (const table of tables) counts[table] = await copyTable(tx, db, table)

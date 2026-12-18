@@ -17,6 +17,7 @@ const guides = {
     text: [
       'Jajanin mengurutkan lapak di wilayah dan kategori pilihanmu berdasarkan jumlah item terjual dalam 7 hari terakhir.',
       'Hanya pesanan selesai yang dihitung. Satu pesanan berisi tiga porsi bakso dihitung sebagai tiga porsi terjual. Peringkat lapak menjumlahkan penjualan semua menu atau layanan yang masih tersedia.',
+      'Pro berarti paket berlangganan aktif, termasuk masa coba dan bonus. Paket tidak menambah peringkat atau nilai ulasan. Lencana verifikasi usaha memerlukan pemeriksaan terpisah oleh admin.',
     ],
   },
   shop: {
@@ -64,7 +65,7 @@ function backToTop() {
   window.scrollTo({ top: 0, behavior: reduce ? 'instant' : 'smooth' })
 }
 
-export function BuyerFooter({ onGuide }) {
+export function BuyerFooter({ onGuide, support }) {
   return (
     <footer className="buyerFooter">
       <div className="container">
@@ -77,6 +78,14 @@ export function BuyerFooter({ onGuide }) {
             <h2>Panduan</h2>
             <button onClick={() => onGuide('order')}>{guides.order.title}</button>
             <button onClick={() => onGuide('ranking')}>{guides.ranking.title}</button>
+            {support && <a href={'mailto:' + support}>Pengaduan · {support}</a>}
+            <a
+              href="https://www.kemendag.go.id/s/pengaduankemendag2026"
+              rel="noreferrer"
+              target="_blank"
+            >
+              Pengaduan Kemendag <ArrowUpRight size={15} />
+            </a>
           </div>
           <div className="footerLinks">
             <h2>Untuk pelapak</h2>

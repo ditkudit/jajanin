@@ -4,6 +4,8 @@ import {
   MapPin,
   LocateFixed,
   ExternalLink,
+  Flag,
+  TicketCheck,
   MessageCircle,
   Send,
   ChevronRight,
@@ -17,7 +19,7 @@ import {
 import regions from '../server/regions.json'
 import { Modal, api, useAction, Chat } from './common'
 import { resizePhoto } from './photos'
-import { logoLimit } from './domain'
+import { logoLimit, networks, reportReasons } from './domain'
 
 export const maps = (s) =>
   'https://www.google.com/maps/search/?api=1&query=' +
@@ -280,7 +282,145 @@ export function EditShop({ shop, locked, after, close }) {
   )
 }
 
-export function Contact({ shop }) {
+export function SupportTickets({ seller = false, support, close }) {
+  const [rows, setRows] = useState(null)
+  const { busy, run, error } = useAction()
+  async function load() {
+    setRows(await api('tickets'))
+  }
+  useEffect(() => {
+    run(load)
+  }, [])
+  return (
+    <Modal title={seller ? 'Bantuan & peninjauan' : 'Tiket laporan saya'} close={close}>
+      <div className="stack">
+        {seller && rows && !rows.some((r) => !r.resolved) && (
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const note = new FormData(e.currentTarget).get('note')
+              run(async () => {
+                await api('appeal', { note })
+                await load()
+              })
+            }}
+          >
+            <label>
+              Minta peninjauan admin
+              <textarea
+                name="note"
+                required
+                maxLength={300}
+                placeholder="Jelaskan kendala atau nama item yang salah ditolak. Jangan tulis data pribadi atau OTP."
+              />
+            </label>
+            <button className="primary" disabled={busy}>
+              Kirim tiket
+            </button>
+          </form>
+        )}
+        {!seller && <p>Untuk membuat laporan, buka detail lapak dan pilih Laporkan lapak.</p>}
+        {support && (
+          <a className="link" href={'mailto:' + support}>
+            {support}
+          </a>
+        )}
+        <div className="spread wrap">
+          <b>Riwayat tiket</b>
+          <button className="link" disabled={busy} onClick={() => run(load)}>
+            Perbarui
+          </button>
+        </div>
+        {error}
+        {rows?.length === 0 && <p>Belum ada tiket.</p>}
+        {rows?.map((row) => (
+          <article className="ticketStatus" key={row.id}>
+            <div className="spread wrap">
+              <b>{row.reason}</b>
+              <small>{row.resolved ? 'Selesai' : 'Menunggu admin'}</small>
+            </div>
+            <p>
+              {row.name} · {new Date(row.created).toLocaleDateString('id-ID')}
+            </p>
+            <p>{row.note}</p>
+            {row.reply && (
+              <p>
+                <b>Jawaban admin</b>
+                <br />
+                {row.reply}
+              </p>
+            )}
+            <small>Nomor tiket {row.id}</small>
+          </article>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+function ShopReport({ shop, buyer }) {
+  const { run, busy, error } = useAction()
+  const [id, setId] = useState('')
+  return (
+    <details className="shopReport">
+      <summary>
+        <Flag size={14} /> Laporkan lapak
+      </summary>
+      {id ? (
+        <p role="status">
+          Laporan diterima. Lihat balasan di Akun pembeli → Tiket laporan saya. Nomor tiket {id}.
+        </p>
+      ) : buyer ? (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const fields = Object.fromEntries(new FormData(e.currentTarget))
+            run(async () => setId((await api('report-shop', { ...fields, shop: shop.id })).id))
+          }}
+        >
+          <label>
+            Alasan laporan
+            <select name="reason" required defaultValue="">
+              <option value="">Pilih alasan</option>
+              {reportReasons.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Catatan untuk admin
+            <textarea
+              name="note"
+              maxLength={300}
+              placeholder="Sebutkan nama item dan masalahnya. Hindari data pribadi."
+            />
+          </label>
+          {error}
+          <button className="secondary" disabled={busy}>
+            Kirim laporan
+          </button>
+        </form>
+      ) : (
+        <p>
+          <a href="/akun" className="link">
+            Masuk sebagai pembeli
+          </a>{' '}
+          untuk mengirim laporan.
+        </p>
+      )}
+      <a
+        className="link"
+        href="https://www.kemendag.go.id/s/pengaduankemendag2026"
+        rel="noreferrer"
+        target="_blank"
+      >
+        Layanan konsumen Kemendag <ExternalLink size={13} />
+      </a>
+    </details>
+  )
+}
+export function Contact({ shop, buyer }) {
   return (
     <section className="contact">
       <div className="spread wrap">
@@ -326,6 +466,48 @@ export function Contact({ shop }) {
           <Chat phone={phone} text={shop.greeting || 'Halo ' + shop.name} />
         </div>
       ))}
+      {!!shop.social && (
+        <div className="shopSocial">
+          <small>Media sosial yang dicantumkan pelapak</small>
+          <div className="row wrap">
+            {Object.entries(networks).map(
+              ([name, base]) =>
+                shop.social[name] && (
+                  <a
+                    key={name}
+                    href={base + shop.social[name]}
+                    aria-label={name + ' @' + shop.social[name]}
+                    title={'@' + shop.social[name]}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow ugc"
+                  >
+                    {name}
+                    <span>@{shop.social[name]}</span> <ExternalLink size={13} />
+                  </a>
+                ),
+            )}
+          </div>
+        </div>
+      )}
+      {!shop.example && (
+        <>
+          <div className="row wrap trustActions">
+            <details className="shopTrust">
+              <summary>
+                {shop.permit?.cleared ? 'Izin usaha diperiksa admin' : 'Dalam Proses Legalisasi'}
+              </summary>
+              <small>
+                {shop.permit?.cleared
+                  ? 'Admin telah memeriksa izin usaha lapak.'
+                  : 'Pendaftaran sementara. Pemeriksaan izin usaha belum selesai.'}{' '}
+                {shop.pro ? 'Pro menandakan paket aktif. ' : ''}
+                {shop.social ? 'Kepemilikan akun media sosial belum diperiksa.' : ''}
+              </small>
+            </details>
+            <ShopReport shop={shop} buyer={buyer} />
+          </div>
+        </>
+      )}
     </section>
   )
 }
@@ -522,8 +704,9 @@ export function BuyerForm({ done }) {
     </form>
   )
 }
-export function Account({ buyer, go, done }) {
+export function Account({ buyer, go, done, support }) {
   const { run, error, busy } = useAction()
+  const [tickets, setTickets] = useState(false)
   return (
     <section className="profilePage panel">
       <h1>Akun pembeli</h1>
@@ -542,7 +725,11 @@ export function Account({ buyer, go, done }) {
               Favorit saya
               <ChevronRight />
             </button>
+            <button className="choice" onClick={() => setTickets(true)}>
+              <TicketCheck /> Tiket laporan saya <ChevronRight />
+            </button>
           </div>
+          {tickets && <SupportTickets support={support} close={() => setTickets(false)} />}
           {error}
           <button
             disabled={busy}

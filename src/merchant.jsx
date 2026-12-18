@@ -12,10 +12,12 @@ import {
 import { ShopFields, EditShop, Verify, ThreadButton, Conversation } from './market'
 import { Reports, ReceiptButton, Receipt } from './reports'
 import { ProPage } from './pro'
+import { Settings, Trends, LicenseFields } from './settings'
 import { resizePhoto } from './photos'
 import React, { useState, useEffect } from 'react'
 import {
-  Banknote,
+  Settings as SettingsIcon,
+  TrendingUp,
   Crown,
   Plus,
   ChartColumn,
@@ -23,7 +25,6 @@ import {
   ClipboardList,
   BookOpen,
   LogOut,
-  ArrowUpRight,
   Store,
   Trash2,
   ChevronRight,
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react'
 import {
   Modal,
+  ProBadge,
   api,
   Empty,
   useAction,
@@ -95,6 +97,15 @@ export function Access({ data, done }) {
         ) : (
           <>
             {mode === 'register' && <ShopFields />}
+            {mode === 'register' && (
+              <>
+                <LicenseFields />
+                <p className="fine">
+                  Hanya untuk makanan dan jasa UMKM yang sah. Narkotika, alkohol, rokok, vape, obat dan
+                  layanan yang memerlukan pemeriksaan khusus tidak didukung.
+                </p>
+              </>
+            )}
             {mode === 'register' && (
               <label>
                 Kode undangan (opsional)
@@ -232,17 +243,27 @@ export function Merchant({ data, go, refresh, notify, section }) {
           ))}
         </div>
         <div className="partnerLinks">
-          <a
-            aria-label="Buka Jajanin"
-            title="Buka Jajanin"
-            href={service ? '/jasa' : '/makanan'}
-            onClick={() => {
-              localStorage.city = shop.city
-            }}
-          >
-            <ArrowUpRight />
-            <span>Buka Jajanin</span>
-          </a>
+          {[
+            ['Tren lokal', TrendingUp, '/mitra/tren'],
+            ['Pengaturan', SettingsIcon, '/mitra/pengaturan'],
+          ].map(([name, Icon, path]) => (
+            <a
+              key={name}
+              aria-label={name}
+              title={name}
+              href={path}
+              aria-current={section === name ? 'page' : undefined}
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                  e.preventDefault()
+                  go(path)
+                }
+              }}
+            >
+              <Icon />
+              <span>{name}</span>
+            </a>
+          ))}
           <button aria-label="Keluar" title="Keluar" onClick={logout} disabled={busy}>
             <LogOut />
             <span>Keluar</span>
@@ -260,7 +281,10 @@ export function Merchant({ data, go, refresh, notify, section }) {
               </span>
             )}
             <div className="grow">
-              <h2>{shop.name}</h2>
+              <div className="shopHeading">
+                <h2>{shop.name}</h2>
+                {pro && !shop.example && <ProBadge />}
+              </div>
               <p>
                 {shop.kind} &middot; {shop.city}
                 {shop.example ? ' (Demo)' : ''}
@@ -311,12 +335,24 @@ export function Merchant({ data, go, refresh, notify, section }) {
             </div>
           </div>
         )}
-        {tab === 'Pesanan' && !shop.example && (
-          <button className="link paymentSettings" onClick={() => show({ type: 'paymentSettings' })}>
-            <Banknote size={18} />
-            Atur pembayaran & layanan
-          </button>
+        {tab === 'Pengaturan' && (
+          <Settings
+            plan={dash.pro}
+            support={data.support}
+            {...{ shop, go, show, modal, close, after, notify }}
+          />
         )}
+        {tab === 'Tren lokal' && <Trends shop={shop} />}
+        {tab === 'Pesanan' &&
+          shop.permit &&
+          (!!shop.permit.paused || (!shop.permit.cleared && shop.permit.deadline <= Date.now())) && (
+            <p className="notice">
+              Transaksi baru dihentikan.{' '}
+              <button className="link" onClick={() => go('/mitra/pengaturan')}>
+                Lihat perizinan usaha
+              </button>
+            </p>
+          )}
         {modal?.type === 'paymentSettings' && <PaymentSettings {...{ close, after, service }} />}
         {modal?.type === 'payment' && <PaymentDialog seller id={modal.id} {...{ close, after }} />}
         {modal?.type === 'cash' && <ReceiveCash order={modal.order} {...{ after, close }} />}
@@ -558,7 +594,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
           </>
         )}
         {tab === 'Jajanin Pro' && (
-          <ProPage {...{ shop, after, notify }} ends={pro ? dash.pro.ends : 0}>
+          <ProPage {...{ shop, after, notify, go }} ends={pro ? dash.pro.ends : 0}>
             <CalculatorTab recipes={dash.recipes} {...{ after, products, pro }} />
           </ProPage>
         )}
@@ -1039,6 +1075,30 @@ function Product({ product, close, after, service, pro }) {
           Nama {item}
           <input required maxLength={72} name="name" defaultValue={product?.name} />
         </label>
+        <details className="helpRules">
+          <summary>Asal dan izin {item}</summary>
+          <label>
+            Negara asal
+            <input name="origin" maxLength={60} defaultValue={product?.origin ?? 'Indonesia'} />
+          </label>
+          <label>
+            Izin atau sertifikat yang berlaku
+            <input
+              name="certificate"
+              maxLength={140}
+              defaultValue={product?.certificate}
+              placeholder={
+                service
+                  ? 'Jenis dan nomor sertifikat kompetensi'
+                  : 'Contoh, P-IRT, BPOM, halal atau nonhalal'
+              }
+            />
+          </label>
+          <p>
+            Wajib diisi bila dipersyaratkan. Informasi ini tampil di katalog. Jangan masukkan NIK atau
+            NIB. Produk terlarang dan layanan berisiko tinggi ditolak.
+          </p>
+        </details>
         <div className="two">
           <label>
             Harga jual (Rp)

@@ -48,6 +48,196 @@
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
+.partnerLinks [aria-current='page'] {
+  color: var(--strong);
+  background: var(--soft);
+}
+.configGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+.settingsPage h1 {
+  font: 900 27px/1.25 var(--round);
+  letter-spacing: -0.03em;
+}
+.settingsPage p,
+.settingsPage small,
+.licenseNote p,
+.helpRules p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.settingsPage .panel {
+  padding: clamp(16px, 2vw, 24px);
+}
+.settingsPage .settingsList {
+  padding-bottom: 8px;
+}
+.settingsList h3 {
+  margin-bottom: 8px;
+}
+.settingsList button,
+.trendRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  padding: 16px 0;
+  font-size: 14px;
+}
+.settingsList button + button,
+.trendRow + .trendRow {
+  border-top: 1px solid var(--line);
+}
+.settingsList button:hover b,
+.settingsList button:hover > svg {
+  color: var(--strong);
+}
+.settingsList small,
+.billingRates small {
+  display: block;
+  font-weight: 500;
+  margin-top: 3px;
+}
+.settingsList button > svg {
+  color: var(--muted);
+}
+.settingsIcon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  background: var(--soft);
+  color: var(--strong);
+  font-weight: 800;
+  border-radius: 12px;
+}
+.settingsPage .trends {
+  max-width: 800px;
+  gap: 0;
+}
+.trendSelf {
+  padding: 14px 16px;
+  margin: 18px 0 4px;
+  background: var(--soft);
+  border-radius: 12px;
+  font-weight: 700;
+}
+.trends .trendSelf {
+  color: var(--strong);
+}
+.trendRow .grow {
+  overflow-wrap: anywhere;
+}
+.trends small {
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+}
+.settingsPage .subscription {
+  font-size: 14px;
+}
+.subscription p {
+  margin-top: 4px;
+}
+.subscription h3 svg {
+  color: #92600e;
+}
+.subscriptionLink {
+  justify-content: flex-start;
+  grid-column: 1/-1;
+  color: #ffe0aa;
+  font-size: 13px;
+  padding-top: 5px;
+}
+.billingRates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #f8f8f5;
+  border-radius: 14px;
+  padding: 12px 0;
+}
+.billingRates div {
+  padding: 0 16px;
+}
+.billingRates div + div {
+  border-left: 1px solid var(--line);
+}
+.billingRates b {
+  font: 850 19px var(--round);
+}
+.helpRules summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 750;
+}
+.helpRules p,
+.helpRules label {
+  margin-top: 12px;
+}
+.licenseNote a {
+  align-items: center;
+}
+.partnerTop .shopHeading h2 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+@media (max-width: 960px) {
+  .configGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 540px) {
+  .settingsPage h1 {
+    font-size: 23px;
+  }
+  .settingsList button {
+    gap: 10px;
+  }
+  .settingsPage small,
+  .settingsPage p {
+    font-size: 12px;
+  }
+  .settingsPage .panel {
+    gap: 13px;
+  }
+  .settingsPage .trends {
+    gap: 0;
+  }
+  .partnerTop .shopHeading {
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .partnerTop .proBadge {
+    padding: 2px 4px;
+    font-size: 11px;
+  }
+  .partnerTop .proBadge svg {
+    display: none;
+  }
+  .partnerTop .shopHeading h2 {
+    max-width: 100%;
+    font-size: 16px;
+  }
+  .partnerFrame .partnerLinks a {
+    background: transparent;
+    color: var(--muted);
+  }
+  .partnerFrame .partnerLinks [aria-current='page'] {
+    color: var(--strong);
+    background: var(--soft);
+  }
+  .partnerFrame .partnerLinks {
+    gap: 2px;
+  }
+  .partnerFrame .partnerLinks > * {
+    padding: 8px;
+  }
+}
 .partnerNav a,
 .partnerLinks > * {
   display: flex;
@@ -583,6 +773,9 @@
   }
 }
 @media (max-width: 365px) {
+  .partnerTop .shopHeading {
+    flex-wrap: wrap;
+  }
   .reports .periodToggle button {
     font-size: 11px;
   }

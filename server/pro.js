@@ -3,6 +3,7 @@ import { check, str, phoneNumber } from './market.js'
 import { image, meters } from './checkout.js'
 import { calculate, proTerms, logoLimit } from '../src/domain.js'
 import { reviewSummary } from './reviews.js'
+import { validate, risk, shopRisk } from './safety.js'
 
 const day = 86400000
 const hash = (value) => createHash('sha256').update(value).digest('hex')
@@ -12,6 +13,7 @@ export const proTables = [
   'CREATE INDEX IF NOT EXISTS memberships_by_expiry ON memberships(ends)',
   'CREATE INDEX IF NOT EXISTS referrals_by_shop ON invitations(inviter,awarded)',
   'CREATE TABLE IF NOT EXISTS shop_logos(id TEXT PRIMARY KEY, shop TEXT NOT NULL REFERENCES shops(id), photo TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS shop_social(shop TEXT PRIMARY KEY REFERENCES shops(id), handles TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS sale_costs(order_id TEXT PRIMARY KEY REFERENCES orders(id), costs TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS product_details(product TEXT PRIMARY KEY REFERENCES products(id), bundle TEXT NOT NULL, video TEXT NOT NULL, gallery INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS product_gallery(product TEXT NOT NULL REFERENCES products(id), slot INTEGER NOT NULL, photo TEXT NOT NULL, PRIMARY KEY(product,slot))',
@@ -215,6 +217,7 @@ export async function savePromo(db, owner, b) {
     greeting: str(b.greeting ?? '', 240),
     extra: contacts,
   }
+  validate(shopRisk(custom))
   await db.run('UPDATE memberships SET customization=? WHERE shop=?', JSON.stringify(custom), owner.id)
   // Older clients may still send the logo with the Pro branding form.
   if (b.logo !== undefined) await saveLogo(db, owner, b.logo)
@@ -243,6 +246,14 @@ export async function saveLogo(db, owner, value) {
 
 export async function decorate(db, shops, products, privateShop = false) {
   const ratings = await reviewSummary(db, privateShop)
+  const social = new Map(
+    (
+      await db.all(
+        'SELECT shop, handles FROM shop_social' + (privateShop ? ' WHERE shop=?' : ''),
+        ...(privateShop ? [privateShop] : []),
+      )
+    ).map((row) => [row.shop, JSON.parse(row.handles)]),
+  )
   const plans = await db.all(
     'SELECT shop,ends,approved,valid_count,customization,logo FROM memberships WHERE (ends>? OR valid_count>=6 OR logo IS NOT NULL)' +
       (privateShop ? ' AND shop=?' : ''),
@@ -253,6 +264,7 @@ export async function decorate(db, shops, products, privateShop = false) {
   for (const shop of shops) {
     const m = members.get(shop.id)
     Object.assign(shop, ratings.get(shop.id))
+    if (social.has(shop.id)) shop.social = social.get(shop.id)
     if (m?.logo) shop.logo = '/api/logo?id=' + m.logo
     if (m?.valid_count >= 6) shop.pioneer = true
     if (m?.ends > Date.now())
@@ -279,6 +291,7 @@ export async function saveDetails(db, shop, id, details) {
   if (details === undefined) return
   requirePro(await member(db, shop))
   const bundle = str(details?.bundle ?? '', 260)
+  validate(risk(bundle))
   const video = str(details?.video ?? '', 240)
   check(
     !video ||

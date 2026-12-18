@@ -2,6 +2,7 @@ import { checkoutTables } from './checkout.js'
 import { notificationTables } from './notifications.js'
 import { reviewTables } from './reviews.js'
 import { proTables } from './pro.js'
+import { safetyTables } from './safety.js'
 import { DatabaseSync } from 'node:sqlite'
 import { upgrade } from './market.js'
 
@@ -31,7 +32,13 @@ export function openSQLite(file) {
   upgrade(db, file)
   db.exec(cancellationTable)
   db.exec(favoritesTable)
-  for (const ddl of [...checkoutTables, ...notificationTables, ...reviewTables, ...proTables])
+  for (const ddl of [
+    ...checkoutTables,
+    ...notificationTables,
+    ...reviewTables,
+    ...proTables,
+    ...safetyTables,
+  ])
     db.exec(ddl)
 
   return db
@@ -144,7 +151,13 @@ export async function openStore(file, env, schema) {
     if (meta?.version !== schemaVersion) throw new Error('Versi skema PostgreSQL tidak sesuai')
     await sql.unsafe(cancellationTable)
     await sql.unsafe(favoritesTable)
-    for (const ddl of [...checkoutTables, ...notificationTables, ...reviewTables, ...proTables])
+    for (const ddl of [
+      ...checkoutTables,
+      ...notificationTables,
+      ...reviewTables,
+      ...proTables,
+      ...safetyTables,
+    ])
       await sql.unsafe(ddl)
     return {
       driver: 'postgres',

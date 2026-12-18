@@ -12,9 +12,23 @@ export const pages = {
   '/mitra/katalog': { page: 'Jajanin Mitra', tab: 'Katalog' },
   '/mitra/hpp': { page: 'Jajanin Mitra', tab: 'Jajanin Pro' },
   '/mitra/pro': { page: 'Jajanin Mitra', tab: 'Jajanin Pro' },
+  '/mitra/pengaturan': { page: 'Jajanin Mitra', tab: 'Pengaturan' },
+  '/mitra/tren': { page: 'Jajanin Mitra', tab: 'Tren lokal' },
+}
+export const networks = {
+  Instagram: 'https://www.instagram.com/',
+  TikTok: 'https://www.tiktok.com/@',
+  Facebook: 'https://www.facebook.com/',
 }
 export const proTerms = { trial: 14, monthly: 19000, yearly: 150000, freeItems: 15 }
 export const logoLimit = 1024 * 1024
+export const reportReasons = [
+  'Barang atau jasa terlarang',
+  'Izin atau sertifikat meragukan',
+  'Penipuan atau peniruan lapak',
+  'Informasi menyesatkan',
+  'Lainnya',
+]
 
 export function pagePath(pathname) {
   const path = pathname.replace(/^\/lapak(?=\/|$)/, '/mitra').replace(/\/$/, '') || '/'

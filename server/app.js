@@ -9,6 +9,21 @@ import {
   orderJoin,
 } from './checkout.js'
 import { check, str, num, profile, publicShop, authenticate, limiter, chat } from './market.js'
+import { localTrends, saveSocial } from './shop.js'
+import {
+  initializePermits,
+  reportShop,
+  tickets,
+  submitPermit,
+  applySafety,
+  checkTrade,
+  checkMedia,
+  checkIdentity,
+  listingRisk,
+  validate,
+  saveStandard,
+  risk,
+} from './safety.js'
 import { openStore } from './database.js'
 import { chatEvents } from './chat-events.js'
 import { notifications, notify } from './notifications.js'
@@ -101,9 +116,13 @@ function revisions() {
 
 export async function openApp(file, env = process.env, schema) {
   const accounts = JSON.parse(env.META_ACCOUNTS || '{}')
+  const support = /^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(env.SUPPORT_EMAIL || '')
+    ? env.SUPPORT_EMAIL
+    : undefined
   const database = await openStore(file, env, schema)
   try {
     if (env.DEMO !== '0') await database.transaction(seed)
+    await database.transaction(initializePermits)
   } catch (err) {
     await database.close()
     throw err
@@ -140,6 +159,7 @@ export async function openApp(file, env = process.env, schema) {
     }
     try {
       const { pathname, searchParams } = new URL(req.url, 'http://localhost')
+      const sid = req.headers.cookie?.match(/(?:^|; *)jajan=([a-f0-9]{64})(?:;|$)/)?.[1]
       if (!pathname.startsWith('/api/')) {
         const page = pagePath(pathname)
         if (page === '/mitra/hpp') {
@@ -151,6 +171,21 @@ export async function openApp(file, env = process.env, schema) {
           return send('', 308, 'text/plain')
         }
         const path = !page ? pathname : page.startsWith('/mitra') ? '/mitra.html' : '/index.html'
+        if (
+          path === '/index.html' &&
+          sid &&
+          (await database.transaction((db) =>
+            db.one(
+              'SELECT s.id FROM sessions t JOIN shops s ON s.id=t.owner WHERE t.id=? AND t.expires>? AND t.buyer IS NULL AND (s.example=0 OR ?=1)',
+              sid,
+              Date.now(),
+              env.DEMO === '0' ? 0 : 1,
+            ),
+          ))
+        ) {
+          res.setHeader('Location', '/mitra')
+          return send('', 302, 'text/plain')
+        }
         check(
           /^\/[a-zA-Z0-9_./-]+$/.test(path) && !path.includes('..') && types[extname(path)],
           'Tidak ditemukan',
@@ -237,7 +272,6 @@ export async function openApp(file, env = process.env, schema) {
         if (scope) changes.add('dash:' + scope)
         if (customer) changes.add('buyer:' + customer)
       }
-      const sid = req.headers.cookie?.match(/(?:^|; *)jajan=([a-f0-9]{64})(?:;|$)/)?.[1]
       const streaming = get && pathname === '/api/chat/events'
       let cookie, notice, deviceCookie
       const announce = (audience, event) => {
@@ -309,6 +343,8 @@ export async function openApp(file, env = process.env, schema) {
             [
               '/api/product',
               '/api/profile',
+              '/api/social',
+              '/api/permit',
               '/api/payment-settings',
               '/api/record',
               '/api/pro/trial',
@@ -317,6 +353,31 @@ export async function openApp(file, env = process.env, schema) {
             ].includes(pathname) && !get,
           ))
         const scope = owner && scopeFor(owner, visitor)
+        if (owner && route === 'GET /api/state') return { redirect: '/mitra' }
+        if (route === 'POST /api/report-shop') return reportShop(db, b, buyer, limit, ip, now)
+        if (route === 'POST /api/appeal') return reportShop(db, b, null, limit, ip, now, owner)
+        if (route === 'GET /api/tickets') return tickets(db, buyer, owner)
+        if (route === 'POST /api/permit') {
+          check(owner && !owner.example, 'Masuk sebagai pelapak.', 403)
+          limit('permit:' + owner.id, 8, 3600000)
+          await submitPermit(db, owner.id, b.nib, now)
+          changes.add('shop:' + owner.id)
+          changes.add('catalog')
+          return { ok: true }
+        }
+        if (route === 'GET /api/trends') {
+          check(owner, 'Masuk sebagai pelapak.', 403)
+          limit('trends:' + ip, 30)
+          return localTrends(db, owner, scope, now - 7 * day)
+        }
+        if (route === 'POST /api/social') {
+          check(owner && !owner.example, 'Masuk dengan akun pemilik lapak.', 403)
+          limit('catalog:' + owner.id, 30)
+          await saveSocial(db, owner, b)
+          changes.add('catalog')
+          changes.add('shop:' + owner.id)
+          return { ok: true }
+        }
         async function registerDevice(shop, referral) {
           const saved = req.headers.cookie?.match(/(?:^|; *)jajan_device=([a-f0-9]{64})(?:;|$)/)?.[1]
           const device = saved || token()
@@ -365,13 +426,14 @@ export async function openApp(file, env = process.env, schema) {
         }
         if (route === 'GET /api/gallery') {
           const row = await one(
-            'SELECT g.photo FROM product_gallery g JOIN products p ON p.id=g.product JOIN memberships m ON m.shop=p.shop WHERE g.product=? AND g.slot=? AND m.ends>? AND (p.available=1 OR p.shop=?)',
+            'SELECT g.photo,p.shop FROM product_gallery g JOIN products p ON p.id=g.product JOIN memberships m ON m.shop=p.shop WHERE g.product=? AND g.slot=? AND m.ends>? AND (p.available=1 OR p.shop=?)',
             str(searchParams.get('id'), 64, true),
             num(Number(searchParams.get('slot')), 0, 2),
             now,
             owner?.id || null,
           )
           check(row, 'Foto tidak tersedia.', 404)
+          await checkMedia(db, row, owner)
           return row
         }
         if (pathname.startsWith('/api/pro/')) {
@@ -403,19 +465,21 @@ export async function openApp(file, env = process.env, schema) {
         }
         if (route === 'GET /api/logo') {
           const logo = await one(
-            'SELECT l.photo FROM shop_logos l JOIN memberships m ON m.shop=l.shop AND m.logo=l.id WHERE l.id=?',
+            'SELECT l.photo,l.shop FROM shop_logos l JOIN memberships m ON m.shop=l.shop AND m.logo=l.id WHERE l.id=?',
             str(searchParams.get('id'), 64, true),
           )
           check(logo, 'Logo tidak tersedia.', 404)
+          await checkMedia(db, logo, owner)
           return logo
         }
         if (route === 'GET /api/photo') {
           const product = await one(
-            'SELECT p.photo,p.available FROM products p JOIN shops s ON s.id=p.shop WHERE p.id=? AND s.example=0 AND (p.available=1 OR p.shop=?)',
+            'SELECT p.photo,p.available,p.shop FROM products p JOIN shops s ON s.id=p.shop WHERE p.id=? AND s.example=0 AND (p.available=1 OR p.shop=?)',
             str(searchParams.get('id'), 64, true),
             owner?.id || null,
           )
           check(product?.photo?.startsWith('data:image/webp;base64,'), 'Foto tidak tersedia.', 404)
+          await checkMedia(db, product, owner)
           return product
         }
         let revision
@@ -450,7 +514,7 @@ export async function openApp(file, env = process.env, schema) {
               buyer || env.DEMO === '0'
                 ? []
                 : await all('SELECT id,name,city,example FROM shops WHERE example=1')
-            return { buyer: !!buyer, owner: null, shops }
+            return { buyer: !!buyer, owner: null, shops, support }
           }
           const sold = new Map()
           for (const row of await all(
@@ -464,8 +528,11 @@ export async function openApp(file, env = process.env, schema) {
           const products = (await productsFor(db, owner.id))
             .map((p) => ({ ...p, sold: p.base + (sold.get(p.id) || 0) }))
             .sort((a, b) => b.sold - a.sold)
-          if (!owner.example) await decorate(db, [owner], products, owner.id)
-          return { revision, owner, products }
+          if (!owner.example) {
+            await decorate(db, [owner], products, owner.id)
+            await applySafety(db, [owner], products, owner.id)
+          }
+          return { revision, owner, products, support }
         }
         if (route === 'GET /api/state') {
           const shops = await all(
@@ -491,6 +558,7 @@ export async function openApp(file, env = process.env, schema) {
             .sort((a, b) => b.sold - a.sold)
 
           await decorate(db, shops, products)
+          const visible = await applySafety(db, shops, products)
           const orders = buyer
             ? (
                 await all(
@@ -511,7 +579,7 @@ export async function openApp(file, env = process.env, schema) {
                 )
               ).map((row) => row.product)
             : []
-          return { revision, shops, products, orders, owner: owner || null, buyer, favorites }
+          return { revision, ...visible, orders, owner: null, buyer, favorites, support }
         }
         if (route === 'POST /api/buyer') {
           check(!session?.owner, 'Keluar dari lapak sebelum masuk sebagai pembeli.', 403)
@@ -532,7 +600,11 @@ export async function openApp(file, env = process.env, schema) {
             id = store.id
           } else if (b.mode !== 'logout') id = await authenticate({ b, db, limit, ip, buyer: false })
           if (!id && !session) return { ok: true }
-          if (b.mode === 'register') changes.add('catalog')
+          if (b.mode === 'register') {
+            await checkIdentity(db, await shopById(id))
+            await submitPermit(db, id, b.nib, now, true)
+            changes.add('catalog')
+          }
           if (id && b.mode !== 'demo')
             await registerDevice(await shopById(id), b.mode === 'register' ? b.referral : null)
           await renew('owner', id)
@@ -576,11 +648,13 @@ export async function openApp(file, env = process.env, schema) {
           )
           if (b.logo !== undefined) await saveLogo(db, owner, b.logo)
           const updated = await shopById(owner.id)
+          await checkIdentity(db, updated)
           if (
             ['phone', 'lat', 'lng', 'name', 'address', 'city', 'province', 'kind'].some(
               (field) => updated[field] !== owner[field],
             )
           ) {
+            await run('UPDATE shop_permits SET cleared=NULL WHERE shop=?', owner.id)
             await run(
               'UPDATE memberships SET confirmed=CASE WHEN confirmed=? THEN confirmed ELSE NULL END,approved=0 WHERE shop=?',
               updated.phone,
@@ -683,12 +757,13 @@ export async function openApp(file, env = process.env, schema) {
           check(new Set(ids).size === ids.length)
           const attempt = await submission({ db, sid, placing, buyer, store, target, b })
           if (attempt.id || attempt.similar) return attempt
+          if (placing) await checkTrade(db, store)
           if (placing) {
             limit('buy:' + buyer.id, 8, 600000)
             limit('orders:' + ip, 32, 600000)
           } else limit('record:' + scope, 40)
           const rows = await db.all(
-            'SELECT id,name,price FROM products WHERE shop=? AND available=1 AND id IN (' +
+            'SELECT id,name,price,keywords,description,unit,duration,(SELECT bundle FROM product_details WHERE product=products.id) AS bundle FROM products WHERE shop=? AND available=1 AND id IN (' +
               ids.map(() => '?').join(',') +
               ')',
             store.id,
@@ -699,7 +774,8 @@ export async function openApp(file, env = process.env, schema) {
             const p = catalog.get(ids[i])
             check(p, 'Salah satu menu tidak tersedia. Muat ulang dan pilih lagi.')
             check(p.price === item.price, 'Harga menu berubah. Muat ulang dan periksa ulang pesanan.')
-            return { ...p, qty: num(item.qty, 1, placing ? 100 : 999) }
+            if (placing) validate(listingRisk(p))
+            return { id: p.id, name: p.name, price: p.price, qty: num(item.qty, 1, placing ? 100 : 999) }
           })
 
           const name = placing ? buyer.name : str(b.name, 80, true)
@@ -892,6 +968,12 @@ export async function openApp(file, env = process.env, schema) {
               403,
             )
           if (b.toggle) {
+            const item = await one(
+              'SELECT available,name,description,keywords,unit,duration,(SELECT bundle FROM product_details WHERE product=products.id) AS bundle FROM products WHERE id=? AND shop=?',
+              str(b.id, 64),
+              owner.id,
+            )
+            if (item && !item.available) validate(listingRisk(item))
             check(
               await run(
                 'UPDATE products SET available=1-available WHERE id=? AND shop=?',
@@ -925,6 +1007,7 @@ export async function openApp(file, env = process.env, schema) {
               str(b.duration ?? '', 60),
             ]
             const itemId = b.id ? str(b.id, 64, true) : randomUUID()
+            validate(risk(name, ...values.slice(4)))
             if (b.id)
               check(
                 await run(
@@ -942,6 +1025,7 @@ export async function openApp(file, env = process.env, schema) {
                 owner.id,
               )
             await saveDetails(db, owner, itemId, b.details)
+            await saveStandard(db, itemId, b)
           }
           await creditInvitation()
           return { ok: true }

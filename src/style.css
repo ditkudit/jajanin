@@ -2073,6 +2073,125 @@ h2,
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
+.shopHeading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+.shopHeading strong {
+  min-width: 0;
+}
+.proBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font: 850 12px/1.25 var(--round);
+  letter-spacing: 0;
+  color: #794500;
+  background: #fff0cb;
+  border: 1px solid #f4db9d;
+  border-radius: 8px;
+  padding: 2px 7px;
+  vertical-align: middle;
+}
+.proBadge svg {
+  width: 13px;
+  height: 13px;
+}
+.shopSocial small,
+.shopTrust small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.shopSocial .row {
+  gap: 7px;
+  margin-top: 6px;
+}
+.shopSocial a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 10px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.shopSocial a:hover {
+  background: var(--soft);
+}
+.shopTrust summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+}
+.shopTrust small {
+  padding-top: 7px;
+}
+.trustActions {
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.trustActions details[open] {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.shopTrust {
+  background: #f8f8f5;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+@media (max-width: 540px) {
+  .shopSocial a span {
+    display: none;
+  }
+  .shopSocial a {
+    padding: 8px 9px;
+  }
+}
+.shopReport summary {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-weight: 650;
+  font-size: 12px;
+  min-height: 32px;
+}
+.shopReport p,
+.shopReport form,
+.shopReport > .link {
+  margin-top: 10px;
+}
+.shopReport .link {
+  align-items: center;
+  font-size: 13px;
+}
+.shopReport summary::-webkit-details-marker {
+  display: none;
+}
+.ticketStatus {
+  background: #f8f8f5;
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 14px;
+}
+.ticketStatus p {
+  margin: 7px 0;
+  font-size: 13px;
+}
+.ticketStatus small {
+  color: var(--muted);
+  font-size: 12px;
+}
 .mapLink {
   display: flex;
   align-items: center;

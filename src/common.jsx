@@ -1,8 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Minus, Plus, X, Store, ShoppingBag, Check, MessageCircle } from 'lucide-react'
+import { Minus, Plus, X, Store, ShoppingBag, Check, MessageCircle, Crown } from 'lucide-react'
 import { price, total } from './domain'
 import { Media } from './showcase'
 
+export function ProBadge() {
+  return (
+    <span
+      className="proBadge"
+      title="Langganan Jajanin Pro aktif"
+      aria-label="Langganan Jajanin Pro aktif"
+    >
+      <Crown size={13} strokeWidth={2.3} />
+      Pro
+    </span>
+  )
+}
 export function Wordmark({ compact = false }) {
   return (
     <svg className="wordmark" viewBox="94 42 612 172" fill="currentColor" aria-hidden="true">
@@ -191,6 +203,13 @@ export function Quantities({ products, qty, setQty, editable }) {
             {!editable && i === 0 && p.sold > 0 && <span className="best">Terlaris di lapak</span>}
             <b>{p.name}</b>
             {p.description && <p className="detail">{p.description}</p>}
+            {(p.origin || p.certificate) && (
+              <p className="detail muted">
+                {[p.origin, p.certificate && 'Keterangan pelapak · ' + p.certificate]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
             {p.duration && <span className="muted">{p.duration}</span>}
             {!editable && <Media item={p} />}
             <p>
