@@ -44,6 +44,8 @@ import {
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { createHash, randomBytes, randomUUID, randomInt } from 'node:crypto'
+import { adminAuth } from './admin-auth.js'
+import { adminTools } from './admin.js'
 import { seed } from './seed.js'
 import { signed, ingest } from './webhook.js'
 import {
@@ -122,7 +124,14 @@ export async function openApp(file, env = process.env, schema) {
   const database = await openStore(file, env, schema)
   try {
     if (env.DEMO !== '0') await database.transaction(seed)
-    await database.transaction(initializePermits)
+    await database.transaction(async (db) => {
+      await initializePermits(db)
+      // Older shops need a stable code for tickets even before their next login.
+      const legacy = await db.all(
+        'SELECT id FROM shops WHERE example=0 AND NOT EXISTS(SELECT 1 FROM memberships WHERE shop=shops.id)',
+      )
+      for (const shop of legacy) await member(db, shop)
+    })
   } catch (err) {
     await database.close()
     throw err
@@ -141,6 +150,7 @@ export async function openApp(file, env = process.env, schema) {
   const scopeFor = (store, sid) => (store.example ? store.id + '@' + sid : store.id)
   const limit = limiter()
   const gps = locationChecks()
+  const operator = adminAuth(database, limit, env.SECURE_COOKIE === '1')
   const events = chatEvents()
   let cleanup = 0
   async function handle(req, res) {
@@ -170,7 +180,13 @@ export async function openApp(file, env = process.env, schema) {
           res.setHeader('Location', page)
           return send('', 308, 'text/plain')
         }
-        const path = !page ? pathname : page.startsWith('/mitra') ? '/mitra.html' : '/index.html'
+        const path = /^\/admin(?:\/(?:tiket|aktivitas))?\/?$/.test(pathname)
+          ? '/admin.html'
+          : !page
+            ? pathname
+            : page.startsWith('/mitra')
+              ? '/mitra.html'
+              : '/index.html'
         if (
           path === '/index.html' &&
           sid &&
@@ -268,6 +284,19 @@ export async function openApp(file, env = process.env, schema) {
         return send({ ok: true, database: database.driver })
       }
       const changes = new Set()
+      if (pathname.startsWith('/api/admin/')) {
+        const route = req.method + ' ' + pathname
+        const result = await operator({
+          req,
+          route,
+          ip,
+          b,
+          work: (db, login) => adminTools({ db, login, route, b, searchParams, changes }),
+        })
+        if (result.cookie) res.setHeader('Set-Cookie', result.cookie)
+        versions.commit(changes)
+        return send(result.data)
+      }
       const touch = ({ scope, customer }) => {
         if (scope) changes.add('dash:' + scope)
         if (customer) changes.add('buyer:' + customer)
@@ -825,9 +854,9 @@ export async function openApp(file, env = process.env, schema) {
             now,
             simulated ? now : null,
           )
-          if (placing && !simulated) {
+          if (placing) {
             await gps.order({ db, buyer, sid, store, b, id })
-            await notify(db, 'dash:' + target, id, 'incoming')
+            if (!simulated) await notify(db, 'dash:' + target, id, 'incoming')
           }
           await attempt.save(id)
           touch({ scope: target, customer: buyer?.id })

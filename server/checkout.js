@@ -221,6 +221,7 @@ export async function settings({ db, owner, b, limit, ip, route }) {
 // Browser coordinates remain self-reported, even with a server-issued ticket.
 export function locationChecks() {
   const recent = new Map()
+  const historyKey = (buyer, shop) => (shop.example ? 'demo:' + buyer.id : buyer.id)
   const expire = setInterval(() => {
     const cutoff = Date.now() - 600000
     for (const [key, value] of recent) if (value.seen < cutoff) recent.delete(key)
@@ -235,7 +236,7 @@ export function locationChecks() {
       check(buyer, 'Masuk sebagai pembeli.', 401)
       limit('gps:' + buyer.id, 20)
       const shop = await shopById(b.shop)
-      check(shop && !shop.example, 'Lapak tidak tersedia.')
+      check(shop, 'Lapak tidak tersedia.')
       await checkTrade(db, shop)
       const { lat, lng, accuracy, timestamp } = b.position || {}
       const now = Date.now()
@@ -254,7 +255,8 @@ export function locationChecks() {
         'Lokasi kedaluwarsa. Cek jam perangkat dan perbarui GPS.',
       )
       const point = { lat, lng }
-      const previous = recent.get(buyer.id)
+      const history = historyKey(buyer, shop)
+      const previous = recent.get(history)
       const fixes = previous?.fixes || new Map()
       const key = sid + ':' + shop.id
       fixes.delete(key)
@@ -266,7 +268,7 @@ export function locationChecks() {
         )
       }
       // An out-of-range fix must still count when checking the next movement.
-      recent.set(buyer.id, { point, seen: now, fixes })
+      recent.set(history, { point, seen: now, fixes })
       const distance = withinRange(shop, point)
       const config = await options(db, shop.id)
       const ticket = randomUUID()
@@ -292,7 +294,7 @@ export function locationChecks() {
       }
     },
     async order({ db, buyer, sid, store, b, id }) {
-      const fixes = recent.get(buyer.id)?.fixes
+      const fixes = recent.get(historyKey(buyer, store))?.fixes
       const key = sid + ':' + store.id
       const fix = fixes?.get(key)
       check(
@@ -306,6 +308,10 @@ export function locationChecks() {
         409,
       )
       const distance = withinRange(store, fix.point)
+      if (store.example) {
+        fixes.delete(key)
+        return
+      }
       const config = await options(db, store.id)
       check(
         config.revision === fix.revision,

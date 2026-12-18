@@ -261,4 +261,17 @@ export async function seed(db) {
       )
     }
   }
+  // Simulated city centres only. Never replace a seller's pin.
+  for (const [city, lat, lng] of [
+    ['Bandung', -6.9175, 107.6191],
+    ['Bandar Lampung', -5.4294, 105.2625],
+    ['Jakarta', -6.1754, 106.8272],
+    ['Surabaya', -7.2575, 112.7521],
+  ])
+    await db.run(
+      'UPDATE shops SET lat=?,lng=? WHERE example=1 AND city=? AND (lat IS NULL OR lng IS NULL)',
+      lat,
+      lng,
+      city,
+    )
 }

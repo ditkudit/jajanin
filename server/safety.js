@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { check, str } from './market.js'
-import { reportReasons } from '../src/domain.js'
+import { reportReasons, ticketTopics } from '../src/domain.js'
 
 export const safetyTables = [
   "CREATE TABLE IF NOT EXISTS shop_permits(shop TEXT PRIMARY KEY REFERENCES shops(id), deadline BIGINT NOT NULL, nib TEXT NOT NULL DEFAULT '', cleared BIGINT, paused BIGINT)",
@@ -335,7 +335,8 @@ export async function reportShop(db, b, buyer, limit, ip, now, owner = null) {
   limit('report-ip:' + ip, 30, 3600000)
   const shop = owner?.id || str(b.shop, 64, true)
   const note = str(b.note ?? '', 300, !!owner)
-  const reason = owner ? 'Peninjauan lapak' : b.reason
+  const reason = owner ? (b.reason ?? ticketTopics[0]) : b.reason
+  if (owner) check(ticketTopics.includes(reason), 'Pilih jenis kendala.')
   if (buyer) {
     check(reportReasons.includes(reason), 'Pilih alasan laporan.')
     check(
