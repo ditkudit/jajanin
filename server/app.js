@@ -12,6 +12,19 @@ import { check, str, num, profile, publicShop, authenticate, limiter, chat } fro
 import { openStore } from './database.js'
 import { chatEvents } from './chat-events.js'
 import { notifications, notify } from './notifications.js'
+import { reviews } from './reviews.js'
+import {
+  enroll,
+  member,
+  startTrial,
+  planInfo,
+  savePromo,
+  decorate,
+  saveDetails,
+  requirePro,
+  freezeCosts,
+  settle,
+} from './pro.js'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { createHash, randomBytes, randomUUID, randomInt } from 'node:crypto'
@@ -23,6 +36,7 @@ import {
   categories,
   services,
   pagePath,
+  proTerms,
   orderBlock,
 } from '../src/domain.js'
 
@@ -119,7 +133,7 @@ export async function openApp(file, env = process.env, schema) {
         'X-Frame-Options': 'DENY',
         'Permissions-Policy': 'geolocation=(self), microphone=(), camera=()',
         'Content-Security-Policy':
-          "default-src 'self'; script-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+          "default-src 'self'; script-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src https://www.instagram.com https://www.tiktok.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
       })
       res.end(type === 'application/json' ? JSON.stringify(value) : value)
     }
@@ -148,7 +162,12 @@ export async function openApp(file, env = process.env, schema) {
       if (pathname === '/api/meta') limit('meta:' + ip, 180)
       else limit('api:' + ip, 360)
       if (pathname === '/api/chat/events') limit('streams:' + ip, 60)
-      const large = ['/api/product', '/api/payment', '/api/payment-settings'].includes(pathname)
+      const large = [
+        '/api/product',
+        '/api/payment',
+        '/api/payment-settings',
+        '/api/pro/custom',
+      ].includes(pathname)
       if (!get && large) limit('upload:' + ip, 40)
       if (
         get &&
@@ -214,7 +233,7 @@ export async function openApp(file, env = process.env, schema) {
       }
       const sid = req.headers.cookie?.match(/(?:^|; *)jajan=([a-f0-9]{64})(?:;|$)/)?.[1]
       const streaming = get && pathname === '/api/chat/events'
-      let cookie, notice
+      let cookie, notice, deviceCookie
       const announce = (audience, event) => {
         notice = { audience, event }
       }
@@ -281,11 +300,65 @@ export async function openApp(file, env = process.env, schema) {
           session?.owner &&
           (await shopById(
             session.owner,
-            ['/api/product', '/api/profile', '/api/payment-settings', '/api/record'].includes(
-              pathname,
-            ) && !get,
+            [
+              '/api/product',
+              '/api/profile',
+              '/api/payment-settings',
+              '/api/record',
+              '/api/pro/trial',
+              '/api/pro/custom',
+              '/api/recipe',
+            ].includes(pathname) && !get,
           ))
         const scope = owner && scopeFor(owner, visitor)
+        async function registerDevice(shop, referral) {
+          const saved = req.headers.cookie?.match(/(?:^|; *)jajan_device=([a-f0-9]{64})(?:;|$)/)?.[1]
+          const device = saved || token()
+          if (!saved)
+            deviceCookie =
+              'jajan_device=' +
+              device +
+              '; Path=/; HttpOnly; SameSite=Lax; Max-Age=15552000' +
+              (env.SECURE_COOKIE === '1' ? '; Secure' : '')
+          await enroll(db, shop, device, ip, referral)
+        }
+        async function creditInvitation() {
+          const awarded = await settle(db, owner.id)
+          if (awarded) {
+            touch({ scope: awarded })
+            changes.add('shop:' + awarded)
+            changes.add('catalog')
+          }
+        }
+        if (pathname === '/api/reviews')
+          return reviews({ db, buyer, b, read: get, query: searchParams, limit, ip, changes })
+        if (route === 'GET /api/gallery') {
+          const row = await one(
+            'SELECT g.photo FROM product_gallery g JOIN products p ON p.id=g.product JOIN memberships m ON m.shop=p.shop WHERE g.product=? AND g.slot=? AND m.ends>? AND (p.available=1 OR p.shop=?)',
+            str(searchParams.get('id'), 64, true),
+            num(Number(searchParams.get('slot')), 0, 2),
+            now,
+            owner?.id || null,
+          )
+          check(row, 'Foto tidak tersedia.', 404)
+          return row
+        }
+        if (pathname.startsWith('/api/pro/')) {
+          check(owner && !owner.example, 'Masuk sebagai pelapak.', 403)
+          limit('pro:' + owner.id, 30)
+          if (route === 'GET /api/pro/plan') {
+            // A merchant can still have a session from before Pro was introduced.
+            if (!(await member(db, owner)).device) await registerDevice(owner)
+            return planInfo(db, owner)
+          }
+          if (route === 'POST /api/pro/trial') await startTrial(db, owner, now)
+          else if (route === 'POST /api/pro/custom') await savePromo(db, owner, b)
+          else check(false, 'Tidak ditemukan.', 404)
+          changes.add('catalog')
+          changes.add('shop:' + owner.id)
+          touch({ scope })
+          return { ok: true }
+        }
         const recipient = buyer ? 'buyer:' + buyer.id : owner && !owner.example ? 'dash:' + scope : null
         if (pathname === '/api/notifications')
           return notifications({ db, recipient, read: get, b, limit, announce })
@@ -317,11 +390,19 @@ export async function openApp(file, env = process.env, schema) {
               : pathname === '/api/mitra'
                 ? ['shop:' + owner.id, 'sales:' + scope]
                 : ['catalog', 'buyer:' + buyer?.id]
-          revision = versions.read(route, session ? sid : '', keys, now)
+          const expiry =
+            pathname === '/api/state'
+              ? await one('SELECT MIN(ends) AS ends FROM memberships WHERE ends>?', now)
+              : await one('SELECT ends FROM memberships WHERE shop=? AND ends>?', owner.id, now)
+          revision = versions.read(route + '@' + (expiry?.ends || 0), session ? sid : '', keys, now)
           if (searchParams.get('since') === revision) return { unchanged: true }
         }
         if (route === 'POST /api/location') return gps.locate({ db, b, buyer, sid, shopById, limit })
-        if (pathname === '/api/payment-settings') return settings({ db, owner, b, limit, ip, route })
+        if (pathname === '/api/payment-settings') {
+          const result = await settings({ db, owner, b, limit, ip, route })
+          if (!get) await creditInvitation()
+          return result
+        }
         if (pathname === '/api/payment')
           return payment({ db, b, route, searchParams, buyer, scope, limit, touch })
         if (route === 'GET /api/mitra') {
@@ -344,6 +425,7 @@ export async function openApp(file, env = process.env, schema) {
           const products = (await productsFor(db, owner.id))
             .map((p) => ({ ...p, sold: p.base + (sold.get(p.id) || 0) }))
             .sort((a, b) => b.sold - a.sold)
+          if (!owner.example) await decorate(db, [owner], products, owner.id)
           return { revision, owner, products }
         }
         if (route === 'GET /api/state') {
@@ -369,10 +451,11 @@ export async function openApp(file, env = process.env, schema) {
             }))
             .sort((a, b) => b.sold - a.sold)
 
+          await decorate(db, shops, products)
           const orders = buyer
             ? (
                 await all(
-                  "SELECT id,shop,items,created,status,note,(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,(SELECT code FROM confirmations WHERE orderId=orders.id) AS code,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='seller' AND seen=0) AS unread," +
+                  "SELECT id,shop,items,created,status,note,(SELECT stars FROM reviews WHERE order_id=orders.id) AS stars,(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,(SELECT code FROM confirmations WHERE orderId=orders.id) AS code,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='seller' AND seen=0) AS unread," +
                     summaryFields +
                     orderJoin +
                     "WHERE customer=? ORDER BY CASE WHEN status IN ('Baru','Diproses') THEN 0 ELSE 1 END,created DESC",
@@ -402,6 +485,8 @@ export async function openApp(file, env = process.env, schema) {
           } else if (b.mode !== 'logout') id = await authenticate({ b, db, limit, ip, buyer: false })
           if (!id && !session) return { ok: true }
           if (b.mode === 'register') changes.add('catalog')
+          if (id && b.mode !== 'demo')
+            await registerDevice(await shopById(id), b.mode === 'register' ? b.referral : null)
           await renew('owner', id)
           return { ok: true }
         }
@@ -417,6 +502,10 @@ export async function openApp(file, env = process.env, schema) {
           const { snapshot, ...details } = order
           const shop = snapshot ? JSON.parse(snapshot) : await shopById(order.shop)
           check(shop, 'Struk tidak tersedia.', 404)
+          if (shop.logo)
+            shop.logo = (
+              await one('SELECT photo FROM shop_logos WHERE id=? AND shop=?', shop.logo, order.shop)
+            )?.photo
           return { ...parseOrder(details), shop }
         }
         if (pathname === '/api/chat' || route === 'POST /api/chat/typing')
@@ -437,6 +526,24 @@ export async function openApp(file, env = process.env, schema) {
             ...profile(b),
             owner.id,
           )
+          const updated = await shopById(owner.id)
+          if (
+            ['phone', 'lat', 'lng', 'name', 'address', 'city', 'province', 'kind'].some(
+              (field) => updated[field] !== owner[field],
+            )
+          ) {
+            await run(
+              'UPDATE memberships SET confirmed=CASE WHEN confirmed=? THEN confirmed ELSE NULL END,approved=0 WHERE shop=?',
+              updated.phone,
+              owner.id,
+            )
+            await run(
+              'UPDATE invitations SET cleared=0 WHERE (invitee=? OR inviter=?) AND awarded IS NULL',
+              owner.id,
+              owner.id,
+            )
+          }
+          await creditInvitation()
           return { ok: true }
         }
         if (route === 'POST /api/cancel') {
@@ -473,9 +580,14 @@ export async function openApp(file, env = process.env, schema) {
         const placing = route === 'POST /api/buy'
         check(placing || owner, 'Masuk ke lapak terlebih dahulu.', 401)
         if (route === 'GET /api/dashboard') {
+          const membership = await member(db, owner)
           const orders = (
             await all(
-              "SELECT id,name,phone,items,note,status,channel,created,finished,(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,CAST(EXISTS(SELECT 1 FROM buyers WHERE id=orders.customer) AS INTEGER) AS online,CAST(EXISTS(SELECT 1 FROM confirmations WHERE orderId=orders.id) AS INTEGER) AS pending,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='buyer' AND seen=0) AS unread," +
+              'SELECT id,name,phone,items,note,status,channel,created,finished,' +
+                (membership.active
+                  ? '(SELECT costs FROM sale_costs WHERE order_id=orders.id) AS costs,'
+                  : '') +
+                "(SELECT reason FROM buyer_cancellations WHERE orderId=orders.id) AS cancel_reason,CAST(EXISTS(SELECT 1 FROM buyers WHERE id=orders.customer) AS INTEGER) AS online,CAST(EXISTS(SELECT 1 FROM confirmations WHERE orderId=orders.id) AS INTEGER) AS pending,(SELECT count(*) FROM messages WHERE orderId=orders.id AND side='buyer' AND seen=0) AS unread," +
                 summaryFields +
                 orderJoin +
                 'WHERE scope=? ORDER BY created DESC',
@@ -491,6 +603,7 @@ export async function openApp(file, env = process.env, schema) {
           return {
             revision,
             orders,
+            pro: { active: membership.active, trial: membership.trial, ends: membership.ends },
             recipes,
             inbox,
             configured: !!(
@@ -639,13 +752,24 @@ export async function openApp(file, env = process.env, schema) {
             await run('DELETE FROM confirmations WHERE orderId=?', id)
           }
           if (b.status === 'Selesai') {
+            const plan = await member(db, owner)
+            if (plan.active && !owner.example) await freezeCosts(db, owner.id, id)
             changes.add('sales:' + scope)
             if (!owner.example) changes.add('catalog')
             const { name, address, area, city, province, phone, example } = owner
             await run(
               'INSERT INTO receipt_shops(orderId,snapshot) VALUES(?,?)',
               id,
-              JSON.stringify({ name, address, area, city, province, phone, example }),
+              JSON.stringify({
+                name,
+                address,
+                area,
+                city,
+                province,
+                phone,
+                example,
+                ...(plan.active && !example ? { pro: true, logo: plan.logo } : {}),
+              }),
             )
           }
           await run(
@@ -654,10 +778,14 @@ export async function openApp(file, env = process.env, schema) {
             b.status === 'Selesai' ? now : null,
             id,
           )
-          if (order.customer && !owner.example) await notify(db, 'buyer:' + order.customer, id, b.status)
+          if (order.customer && !owner.example) {
+            await notify(db, 'buyer:' + order.customer, id, b.status)
+            if (b.status === 'Selesai') await creditInvitation()
+          }
           return { ok: true }
         }
         if (route === 'POST /api/recipe') {
+          requirePro(await member(db, owner))
           limit('recipe:' + scope, 20)
           touch({ scope })
           check(Array.isArray(b.ingredients) && b.ingredients.length > 0 && b.ingredients.length <= 100)
@@ -671,6 +799,20 @@ export async function openApp(file, env = process.env, schema) {
             packaging: num(b.packaging),
             portions: num(b.portions, 1, 100000),
             margin: num(b.margin, 0, 99),
+          }
+          if (b.product) {
+            const product = str(b.product, 64, true)
+            check(
+              await one('SELECT id FROM products WHERE shop=? AND id=?', owner.id, product),
+              'Item tidak ditemukan.',
+            )
+            const recipes = await all('SELECT id,data FROM recipes WHERE scope=?', scope)
+            check(
+              !recipes.some((row) => row.id !== b.id && JSON.parse(row.data).product === product),
+              'Item ini sudah punya HPP. Edit hitungan tersimpan.',
+              409,
+            )
+            recipe.product = product
           }
           if (b.id)
             check(
@@ -692,6 +834,13 @@ export async function openApp(file, env = process.env, schema) {
         }
         if (route === 'POST /api/product') {
           check(!owner.example, 'Daftarkan lapak sendiri untuk mengelola menu.')
+          if (!b.id && !(await member(db, owner)).active)
+            check(
+              (await one('SELECT COUNT(*) AS n FROM products WHERE shop=?', owner.id)).n <
+                proTerms.freeItems,
+              'Paket Gratis memuat 15 item. Aktifkan Pro untuk menambah item.',
+              403,
+            )
           if (b.toggle) {
             check(
               await run(
@@ -725,6 +874,7 @@ export async function openApp(file, env = process.env, schema) {
               str(b.unit ?? '', 36),
               str(b.duration ?? '', 60),
             ]
+            const itemId = b.id ? str(b.id, 64, true) : randomUUID()
             if (b.id)
               check(
                 await run(
@@ -738,17 +888,19 @@ export async function openApp(file, env = process.env, schema) {
               await run(
                 'INSERT INTO products(name,category,price,photo,keywords,description,unit,duration,id,shop) VALUES(?,?,?,?,?,?,?,?,?,?)',
                 ...values,
-                randomUUID(),
+                itemId,
                 owner.id,
               )
+            await saveDetails(db, owner, itemId, b.details)
           }
+          await creditInvitation()
           return { ok: true }
         }
         check(false, 'Tidak ditemukan.', 404)
       })
       // No database connection stays open for a stream. Publish only after commit.
       if (streaming) return events.subscribe(result, ip, res)
-      if (get && pathname === '/api/photo') {
+      if (get && ['/api/photo', '/api/gallery'].includes(pathname)) {
         return send(
           Buffer.from(result.photo.slice(23), 'base64'),
           200,
@@ -757,10 +909,8 @@ export async function openApp(file, env = process.env, schema) {
         )
       }
       versions.commit(changes)
-      if (cookie) {
-        if (sid) events.revoke(sid)
-        res.setHeader('Set-Cookie', cookie)
-      }
+      if (cookie && sid) events.revoke(sid)
+      if (cookie || deviceCookie) res.setHeader('Set-Cookie', [cookie, deviceCookie].filter(Boolean))
       if (notice) {
         for (const key of notice.audience) events.publish(key, notice.event)
       } else if (!get && ['/api/status', '/api/cancel', '/api/buy', '/api/payment'].includes(pathname)) {
