@@ -1713,11 +1713,67 @@ h2,
   gap: 22px;
 }
 .startHead h1 {
-  font: 950 clamp(30px, 3.3vw, 44px)/1.1 var(--round);
-  letter-spacing: -1.6px;
+  font: 950 clamp(23px, 3.3vw, 44px)/1.1 var(--round);
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+  flex: 1;
 }
-.startHead h1 span {
+.startHead .promptMark {
   color: var(--accent);
+  margin-inline-start: 0.13em;
+}
+.typeCursor {
+  display: inline-block;
+  vertical-align: -0.04em;
+  height: 0.83em;
+  width: 0.06em;
+  border-radius: 1em;
+  background: var(--accent);
+  margin-left: 0.13em;
+}
+.priceRange {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.priceRange legend {
+  font-weight: 800;
+  font-size: 14px;
+  margin-bottom: 8px;
+  padding: 0;
+}
+.priceRange .two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.priceRange label {
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+.priceRange input {
+  font-size: 15px;
+  color: var(--ink);
+}
+.priceRange .row {
+  gap: 7px;
+  margin-top: 10px;
+}
+.priceRange button {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  font-size: 12px;
+  padding: 7px 11px;
+}
+.priceRange [aria-pressed='true'] {
+  color: var(--accent-text, #aa3611);
+  border-color: var(--accent);
+  background: var(--soft);
+}
+.priceRange .error {
+  margin-top: 8px;
 }
 .startHead .search {
   background: white;
@@ -1944,6 +2000,71 @@ h2,
   font-size: 12px;
   color: var(--muted);
   font-weight: 550;
+}
+.shopLogo {
+  display: block;
+  flex: 0 0 auto;
+  object-fit: contain;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: white;
+}
+.contact .shopLogo + .muted {
+  flex: 1;
+  min-width: 0;
+}
+.logoEditor {
+  background: #faf9f6;
+  padding: 15px;
+  border-radius: 16px;
+  display: grid;
+  gap: 10px;
+}
+.logoEditor img,
+.logoPlaceholder {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  flex: none;
+  background: #fff;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+}
+.logoPlaceholder {
+  display: grid;
+  place-items: center;
+  font: 900 28px var(--round);
+  color: var(--strong);
+}
+.logoEditor .row.wrap {
+  margin-top: 6px;
+  gap: 14px;
+}
+.logoEditor .row button {
+  font-size: 13px;
+  min-height: 28px;
+}
+.logoEditor p {
+  font-size: 12px;
+}
+.logoEditor input[hidden] {
+  display: none;
+}
+@media (max-width: 685px) {
+  .partnerTop .shopLogo {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .partnerTop h2,
+  .partnerTop p {
+    overflow-wrap: anywhere;
+  }
+  .partnerTop .primary {
+    flex-shrink: 0;
+  }
 }
 .contact {
   display: flex;
@@ -2218,7 +2339,7 @@ dialog .actions {
     margin: 23px 0 17px;
   }
   .startHead h1 {
-    font-size: 29px;
+    font-size: 3.45vw;
   }
   .startTile {
     height: 144px;
@@ -2237,7 +2358,7 @@ dialog .actions {
     gap: 6px;
   }
   .startHead .search {
-    width: 58%;
+    width: 53%;
   }
   .topbar nav button {
     font-size: 12px;
@@ -2284,7 +2405,7 @@ dialog .actions {
     margin: 18px 0 13px;
   }
   .startHead h1 {
-    font-size: 27px;
+    font-size: clamp(23px, 7.3vw, 29px);
     letter-spacing: -1px;
   }
   .startHead .search {

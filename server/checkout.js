@@ -130,14 +130,15 @@ function withinRange(shop, point) {
   )
   return Math.ceil(distance)
 }
-export function image(value) {
+export function image(value, maxBytes) {
   check(
     typeof value === 'string' &&
-      value.length < 900000 &&
+      (maxBytes ? value.length <= 23 + 4 * Math.ceil(maxBytes / 3) : value.length < 900000) &&
       /^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(value),
     'Gunakan gambar yang valid.',
   )
   const bytes = Buffer.from(value.slice(23), 'base64')
+  if (maxBytes) check(bytes.length <= maxBytes, 'Logo maksimal 1 MB.', 413)
   check(
     bytes.length >= 30 &&
       bytes.toString('ascii', 0, 4) === 'RIFF' &&

@@ -16,6 +16,8 @@ import {
 } from 'lucide-react'
 import regions from '../server/regions.json'
 import { Modal, api, useAction, Chat } from './common'
+import { resizePhoto } from './photos'
+import { logoLimit } from './domain'
 
 export const maps = (s) =>
   'https://www.google.com/maps/search/?api=1&query=' +
@@ -194,6 +196,25 @@ export function ShopFields({ shop = {}, locked = false }) {
 
 export function EditShop({ shop, locked, after, close }) {
   const { run, error, busy } = useAction()
+  const logoAction = useAction()
+  const [logo, setLogo] = useState(undefined)
+  const preview = logo === undefined ? shop.logo : logo
+  const upload = useRef()
+  function choose(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    logoAction.run(async () => {
+      if (file.size > logoLimit) throw Error('Logo maksimal 1 MB. Pilih file yang lebih kecil.')
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type))
+        throw Error('Pilih logo PNG, JPG, atau WebP.')
+      try {
+        setLogo(await resizePhoto(file, 512))
+      } catch {
+        throw Error('Logo tidak bisa dibaca. Gunakan gambar minimal 32 × 32 piksel.')
+      }
+    })
+  }
   return (
     <Modal title="Profil lapak" close={close}>
       <form
@@ -202,14 +223,56 @@ export function EditShop({ shop, locked, after, close }) {
           e.preventDefault()
           const values = Object.fromEntries(new FormData(e.currentTarget))
           run(async () => {
-            await api('profile', values)
+            await api('profile', { ...values, logo })
             await after('Profil lapak diperbarui')
           })
         }}
       >
+        <div className="logoEditor">
+          <div className="row">
+            {preview ? (
+              <img alt="Pratinjau logo lapak" src={preview} />
+            ) : (
+              <span className="logoPlaceholder">{shop.name[0].toUpperCase()}</span>
+            )}
+            <div className="grow">
+              <b>Logo lapak</b>
+              <p>PNG, JPG, atau WebP · Maks. 1 MB</p>
+              <div className="row wrap">
+                <input
+                  hidden
+                  ref={upload}
+                  aria-label="File logo lapak"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={choose}
+                />
+                <button
+                  className="link"
+                  type="button"
+                  disabled={busy || logoAction.busy}
+                  onClick={() => upload.current.click()}
+                >
+                  {preview ? 'Ganti logo' : 'Unggah logo'}
+                </button>
+                {preview && (
+                  <button
+                    type="button"
+                    disabled={busy || logoAction.busy}
+                    onClick={() => logoAction.run(() => setLogo(null))}
+                  >
+                    Hapus logo
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          <p>Logo tampil di profil publik, dashboard, dan struk baru.</p>
+          {logoAction.error}
+        </div>
         <ShopFields shop={shop} locked={locked} />
         {error}
-        <button disabled={busy} className="primary">
+        <button disabled={busy || logoAction.busy} className="primary">
           Simpan profil
         </button>
       </form>
@@ -221,6 +284,7 @@ export function Contact({ shop }) {
   return (
     <section className="contact">
       <div className="spread wrap">
+        {shop.logo && <img className="shopLogo" alt={'Logo ' + shop.name} src={shop.logo} />}
         <span className="muted">
           {shop.kind} · {shop.area}, {shop.city}
         </span>

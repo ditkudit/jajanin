@@ -169,7 +169,7 @@ function Insights({ rows, zone, units, shop, period, selected }) {
           <small>
             {covered
               ? price(revenue) + ' omzet dikurangi ' + price(cost) + ' biaya.'
-              : 'Hubungkan item di Kalkulator HPP sebelum menyelesaikan pesanan.'}
+              : 'Hubungkan item di Jajanin Pro → Kalkulator HPP sebelum pesanan selesai.'}
           </small>
         </div>
         <div>
@@ -480,14 +480,16 @@ export function ReceiptButton({ open }) {
   )
 }
 
-function Slip({ order }) {
+function Slip({ order, currentLogo }) {
   const { shop } = order
   const zone = shopZone(shop.province)
   const stamp = localStamp(order.finished, zone)
   return (
     <article className="slip">
       {!!shop.example && <div className="demoMark">SIMULASI · TIDAK BERLAKU UNTUK KLAIM</div>}
-      {shop.logo && <img className="receiptLogo" alt="Logo lapak" src={shop.logo} />}
+      {(shop.logo || currentLogo) && (
+        <img className="receiptLogo" alt="Logo lapak" src={shop.logo || currentLogo} />
+      )}
       <h2>{shop.name}</h2>
       <p>{[shop.address, shop.area, shop.city, shop.province].filter(Boolean).join(', ')}</p>
       {shop.phone && <p>WhatsApp +{shop.phone}</p>}
@@ -527,7 +529,8 @@ function Slip({ order }) {
   )
 }
 
-export function Receipt({ id, close }) {
+export function Receipt({ id, close, currentLogo }) {
+  const [addLogo, setAddLogo] = useState(false)
   const [order, setOrder] = useState(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -551,7 +554,18 @@ export function Receipt({ id, close }) {
         <p>Memuat struk…</p>
       ) : (
         <div className="stack">
-          <Slip order={order} />
+          {currentLogo && !order.shop.logo && (
+            <label className="row">
+              <input
+                type="checkbox"
+                style={{ width: 'auto' }}
+                checked={addLogo}
+                onChange={(e) => setAddLogo(e.target.checked)}
+              />
+              Pakai logo sekarang untuk cetak ulang
+            </label>
+          )}
+          <Slip order={order} currentLogo={addLogo && currentLogo} />
           {order.shop.pro && (
             <a
               className="secondary"
@@ -579,7 +593,7 @@ export function Receipt({ id, close }) {
           </button>
           {createPortal(
             <div className="printSlip" aria-hidden="true">
-              <Slip order={order} />
+              <Slip order={order} currentLogo={addLogo && currentLogo} />
             </div>,
             document.body,
           )}

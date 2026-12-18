@@ -1,34 +1,25 @@
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { QRCodeSVG } from 'qrcode.react'
-import { ArrowRight, Check, Circle, Copy, Crown, Gift, Printer, QrCode, Store } from 'lucide-react'
+import {
+  ArrowRight,
+  Check,
+  Circle,
+  Copy,
+  Crown,
+  Gift,
+  Printer,
+  QrCode,
+  Store,
+  Calculator,
+  LockKeyhole,
+} from 'lucide-react'
 import { api, useAction, Wordmark } from './common'
 import { StoreReviews } from './reviews'
 import { price, proTerms } from './domain'
 import './pro.css'
 
 const date = (t) => new Date(t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
-export async function resizePhoto(file, edge = 920, limit = 900000) {
-  if (file.size > 10000000) throw Error('Ukuran maksimum foto 10 MB.')
-  const image = await createImageBitmap(file)
-  try {
-    const canvas = document.createElement('canvas')
-    const scale = Math.min(1, edge / Math.max(image.width, image.height))
-    canvas.width = image.width * scale
-    canvas.height = image.height * scale
-    if (Math.min(canvas.width, canvas.height) < 32) throw Error('Foto terlalu kecil.')
-    const ctx = canvas.getContext('2d', { alpha: false })
-    ctx.fillStyle = 'white'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-    const photo = canvas.toDataURL('image/webp', 0.8)
-    if (!photo.startsWith('data:image/webp;') || photo.length >= limit)
-      throw Error('Foto terlalu besar atau browser belum mendukung WebP.')
-    return photo
-  } finally {
-    image.close()
-  }
-}
 
 function Invitations({ plan, notify }) {
   const link = location.origin + '/mitra?ref=' + plan.code
@@ -149,13 +140,10 @@ function Branding({ plan, save }) {
     run(async () => {
       if (contacts.some((r) => !r.name || !r.phone))
         throw Error('Lengkapi nama dan nomor WhatsApp kontak tambahan.')
-      const file = f.get('logo')
-      const logo = file?.size ? await resizePhoto(file, 380, 200000) : f.has('clear') ? null : undefined
       await api('pro/custom', {
         promo: f.get('promo'),
         greeting: f.get('greeting'),
         extra: contacts,
-        logo,
       })
       await save('Tampilan lapak disimpan')
     })
@@ -203,16 +191,6 @@ function Branding({ plan, save }) {
           </label>
         </div>
       ))}
-      <label>
-        Logo untuk struk baru
-        <input type="file" name="logo" accept="image/jpeg,image/png,image/webp" />
-      </label>
-      {plan.hasLogo && (
-        <label className="row">
-          <input type="checkbox" name="clear" style={{ width: 'auto' }} />
-          Hapus logo aktif dari struk berikutnya
-        </label>
-      )}
       {error}
       <button className="primary" disabled={busy}>
         Simpan tampilan
@@ -261,22 +239,37 @@ function Poster({ shop }) {
   )
 }
 
-export function ProPage({ shop, after, notify, go, ends }) {
+export function ProPage({ shop, after, notify, ends, children }) {
   const [plan, setPlan] = useState(null)
+  const [hpp, setHpp] = useState(location.hash === '#hpp')
+  function selectCalculator(on) {
+    history.replaceState(history.state, '', location.pathname + (on ? '#hpp' : ''))
+    setHpp(on)
+  }
   const { busy, run, error } = useAction()
   async function load() {
     setPlan(await api('pro/plan'))
   }
   useEffect(() => {
-    run(load)
+    if (!shop.example) run(load)
   }, [ends, shop.phone, shop.verified, shop.lat, shop.lng, shop.hours])
   async function save(text) {
     await Promise.all([load(), after(text)])
   }
+  if (shop.example)
+    return (
+      <section className="proPage">
+        <h2>Jajanin Pro · Demo</h2>
+        <p className="notice">
+          Coba Kalkulator HPP dengan data contoh. Semua hitungan demo terpisah dari lapak asli.
+        </p>
+        {children}
+      </section>
+    )
   if (!plan) return error || <p>Memuat paket…</p>
   return (
     <div className="proPage">
-      <section className="proHero">
+      <section className={hpp && plan.active ? 'proHero compactPlan' : 'proHero'}>
         <div>
           <div className="row">
             <Crown size={22} />
@@ -291,9 +284,12 @@ export function ProPage({ shop, after, notify, go, ends }) {
           </h2>
           <p>
             {plan.active
-              ? 'Lihat laba dari HPP yang kamu simpan dan atur tampilan lapakmu.'
-              : 'Hitung modal, pantau laba, dan tambah item tanpa batas.'}{' '}
-            Tanpa perpanjangan otomatis.
+              ? 'Katalog tanpa batas, kalkulator biaya, laporan laba, dan promosi lapak sudah terbuka.'
+              : 'Hitung biaya per item, pantau laba, unduh laporan Excel dan PDF, serta tampilkan katalog tanpa batas.'}
+          </p>
+          <p className="proTerms">
+            Tanpa kartu atau perpanjangan otomatis. Setelah masa aktif berakhir, lapak kembali ke paket
+            Gratis.
           </p>
           {!plan.trial ? (
             <button
@@ -309,10 +305,6 @@ export function ProPage({ shop, after, notify, go, ends }) {
               {plan.active ? 'Tambah 14 hari gratis' : 'Aktifkan gratis 14 hari'}
               <ArrowRight size={17} />
             </button>
-          ) : plan.active ? (
-            <button className="primary" onClick={() => go('/mitra/hpp')}>
-              Hitung HPP <ArrowRight size={17} />
-            </button>
           ) : null}
         </div>
         <div className="proPrices">
@@ -326,57 +318,72 @@ export function ProPage({ shop, after, notify, go, ends }) {
         </div>
       </section>
       {error}
-      <div className="proGrid">
-        <div className="stack">
-          <section className="panel stack">
-            <div className="spread wrap">
-              <h3>Paket lapak</h3>
-              <b className="refStat">{plan.active ? 'Pro aktif' : 'Gratis'}</b>
-            </div>
-            <p>
-              Semua paket bebas komisi dengan pesanan dan riwayat tanpa batas, ulasan, CSV, struk, COD,
-              QRIS, dan transfer bank.
-            </p>
-            <div className="planTable">
-              {[
-                ['Fitur', 'Gratis', 'Pro'],
-                ['Item katalog', '15', 'Tanpa batas'],
-                ['Laporan', 'Dasar', 'Laba, Excel & PDF'],
-                ['Kalkulator HPP', 'Lihat riwayat', 'Hitung & simpan'],
-                ['Foto per item', '1', '4 + video'],
-                ['Promo & QR lapak', '—', 'Termasuk'],
-              ].map((row) => (
-                <div key={row[0]}>
-                  {row.map((v, i) => (
-                    <span key={i}>{v}</span>
-                  ))}
-                </div>
-              ))}
-            </div>
-            <p className="fine">
-              Setelah Pro berakhir, semua item lama tetap bisa dijual dan diedit. Tambah item tersedia
-              jika jumlahnya di bawah 15.
-            </p>
-          </section>
-          {plan.active && <Branding plan={plan} save={save} />}
-          <section className="panel stack">
-            <h3>Kepercayaan pembeli</h3>
-            <p>
-              {plan.confirmed
-                ? 'Nomor WhatsApp sudah dikonfirmasi admin.'
-                : 'Minta admin Jajanin memeriksa nomor WhatsApp lapak secara manual untuk bonus undangan.'}{' '}
-              {plan.verified
-                ? ''
-                : 'Lencana terverifikasi tampil selama Pro aktif setelah usaha lolos pemeriksaan admin.'}
-            </p>
-            <StoreReviews shop={shop} />
-          </section>
-        </div>
-        <div className="stack">
-          <Invitations {...{ plan, notify }} />
-          {plan.active && <Poster shop={shop} />}
-        </div>
+      <div className="proSections" role="group" aria-label="Bagian Jajanin Pro">
+        <button aria-pressed={!hpp} onClick={() => selectCalculator(false)}>
+          Paket & manfaat
+        </button>
+        <button aria-pressed={hpp} onClick={() => selectCalculator(true)}>
+          {plan.active ? <Calculator size={16} /> : <LockKeyhole size={15} />}Kalkulator HPP
+        </button>
       </div>
+      {hpp ? (
+        children
+      ) : (
+        <div className="proGrid">
+          <div className="stack">
+            <section className="panel stack">
+              <div className="spread wrap">
+                <h3>Bandingkan paket</h3>
+                <b className="refStat">{plan.active ? 'Pro aktif' : 'Gratis'}</b>
+              </div>
+              <p>
+                Kedua paket bebas komisi. Pesanan, riwayat, ulasan, CSV, logo di struk, COD, QRIS, dan
+                transfer bank tetap tersedia di paket Gratis.
+              </p>
+              <div className="planTable">
+                {[
+                  ['Fitur', 'Gratis', 'Pro'],
+                  ['Item katalog', String(proTerms.freeItems), 'Tanpa batas'],
+                  ['Kalkulator HPP', 'Lihat riwayat', 'Hitung biaya & saran harga'],
+                  ['Laporan', 'Omzet & CSV', 'Laba, jam ramai, pembeli berulang, Excel & PDF'],
+                  ['Foto per item', '1', '4 + video & isi paket'],
+                  ['WhatsApp', '1 nomor', '3 nomor & pesan awal'],
+                  ['Tampilan lapak', 'Profil & logo', 'Banner promo, poster QR, slot pilihan'],
+                  ['Struk', 'Cetak & PDF', 'Juga bisa dibagikan via WhatsApp'],
+                ].map((row) => (
+                  <div key={row[0]}>
+                    {row.map((v, i) => (
+                      <span key={i}>{v}</span>
+                    ))}
+                  </div>
+                ))}
+              </div>
+              <p className="fine">
+                Saat Pro habis, item lama tetap bisa dijual dan diedit. Riwayat HPP tetap bisa dibaca.
+                Slot pilihan bergiliran dan tidak mengubah peringkat terlaris. Lencana verifikasi perlu
+                pemeriksaan admin.
+              </p>
+            </section>
+            {plan.active && <Branding plan={plan} save={save} />}
+            <section className="panel stack">
+              <h3>Kepercayaan pembeli</h3>
+              <p>
+                {plan.confirmed
+                  ? 'Nomor WhatsApp sudah dikonfirmasi admin.'
+                  : 'Minta admin Jajanin memeriksa nomor WhatsApp lapak secara manual untuk bonus undangan.'}{' '}
+                {plan.verified
+                  ? ''
+                  : 'Lencana terverifikasi tampil selama Pro aktif setelah usaha lolos pemeriksaan admin.'}
+              </p>
+              <StoreReviews shop={shop} />
+            </section>
+          </div>
+          <div className="stack">
+            <Invitations {...{ plan, notify }} />
+            {plan.active && <Poster shop={shop} />}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -197,6 +197,75 @@ async function checkoutFixture(t) {
     },
   }
 }
+test('Favorit terikat ke pembeli meski sesi kedaluwarsa, atau berganti ke demo dan akun lain', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const client = await setup(t)
+  const user = client(),
+    other = client()
+  const buyer = { mode: 'register', name: 'Ani', phone: '081200003456', password: 'contoh12345' }
+  await user('buyer', buyer)
+  const state = await user('state')
+  const demo = { mode: 'demo', id: 'contoh-1' }
+  const row = { buyer: state.buyer.id, product: state.products[0].id, saved: true }
+  await user('favorites', row)
+  await user('favorites', row)
+  await other('favorites', row, 401)
+  await other('buyer', { ...buyer, phone: '081200003457' })
+  await other('favorites', row, 409)
+  assert.deepEqual((await other('state')).favorites, [])
+  now += 5 * 86400000
+  await user('access', demo, 403)
+  await user('access', credentials, 403)
+  assert.deepEqual((await user('state?since=' + state.revision)).favorites, [row.product])
+  now += 26 * 86400000
+  const expired = await user('state')
+  assert.equal(expired.buyer, null)
+  assert.deepEqual(expired.favorites, [])
+  await user('access', demo)
+  assert.deepEqual((await user('state')).favorites, [])
+  await user('favorites', row, 401)
+  await user('access', { mode: 'logout' })
+  await user('access', credentials)
+  assert.deepEqual((await user('state')).favorites, [])
+  await user('favorites', row, 401)
+  await user('access', { mode: 'logout' })
+  await user('buyer', { ...buyer, mode: 'login' })
+  assert.deepEqual((await user('state')).favorites, [row.product])
+  await user('favorites', { ...row, saved: false })
+  assert.deepEqual((await user('state')).favorites, [])
+})
+
+test('Logo lapak gratis divalidasi, bisa diganti dan tetap tersimpan di struk lama', async (t) => {
+  const { seller, buyer, shop, request, other } = await checkoutFixture(t)
+  const prefix = 'data:image/webp;base64,'
+  const logo = prefix + readFileSync('public/food/34.webp').toString('base64')
+  await buyer('profile', { ...credentials, logo }, 403)
+  await seller(
+    'profile',
+    { ...credentials, logo: prefix + Buffer.alloc(1048577).toString('base64') },
+    413,
+  )
+  await seller('profile', { ...credentials, logo: prefix + 'AAAA' }, 400)
+  assert.equal((await seller('mitra')).owner.logo, undefined)
+  await seller('profile', { ...credentials, logo })
+  const url = (await seller('mitra')).owner.logo
+  assert.match(url, /^\/api\/logo\?id=/)
+  assert.equal((await other('state')).shops[0].logo, url)
+  const bytes = await other(url.slice(5))
+  const { id } = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })
+  const { code } = (await buyer('state')).orders[0]
+  await seller('status', { id, status: 'Diproses', code })
+  await seller('status', { id, status: 'Selesai', received: true })
+  await seller('profile', { ...credentials, name: 'Baru' })
+  assert.equal((await seller('mitra')).owner.logo, url)
+  await seller('profile', { ...credentials, logo: null })
+  assert.equal((await other('state')).shops[0].logo, undefined)
+  await other(url.slice(5), undefined, 404)
+  assert.equal((await buyer('receipt?id=' + id)).shop.logo, prefix + bytes.toString('base64'))
+  assert.equal((await seller('pro/plan')).active, false)
+})
+
 test('Ulasan publik anonim hanya sekali per pesanan selesai milik pembeli', async (t) => {
   const { seller, buyer, other, shop, request } = await checkoutFixture(t)
   const { id } = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })

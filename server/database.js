@@ -8,6 +8,8 @@ import { upgrade } from './market.js'
 // Additive to v1. Older releases can still read orders without knowing about cancellations.
 export const cancellationTable =
   'CREATE TABLE IF NOT EXISTS buyer_cancellations(orderId TEXT PRIMARY KEY REFERENCES orders(id), reason TEXT NOT NULL, created BIGINT NOT NULL)'
+export const favoritesTable =
+  'CREATE TABLE IF NOT EXISTS buyer_favorites(buyer TEXT NOT NULL REFERENCES buyers(id) ON DELETE CASCADE,product TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE, PRIMARY KEY(buyer,product))'
 
 export function openSQLite(file) {
   const db = new DatabaseSync(file)
@@ -28,6 +30,7 @@ export function openSQLite(file) {
   )
   upgrade(db, file)
   db.exec(cancellationTable)
+  db.exec(favoritesTable)
   for (const ddl of [...checkoutTables, ...notificationTables, ...reviewTables, ...proTables])
     db.exec(ddl)
 
@@ -140,6 +143,7 @@ export async function openStore(file, env, schema) {
     const [meta] = await sql`SELECT version FROM jajanin_schema`
     if (meta?.version !== schemaVersion) throw new Error('Versi skema PostgreSQL tidak sesuai')
     await sql.unsafe(cancellationTable)
+    await sql.unsafe(favoritesTable)
     for (const ddl of [...checkoutTables, ...notificationTables, ...reviewTables, ...proTables])
       await sql.unsafe(ddl)
     return {

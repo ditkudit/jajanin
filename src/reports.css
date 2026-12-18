@@ -261,6 +261,7 @@
   color: var(--muted);
 }
 .receiptLogo {
+  object-fit: contain;
   display: block;
   margin: 0 auto 12px;
   max-width: 120px;

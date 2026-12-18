@@ -19,6 +19,7 @@ import {
   startTrial,
   planInfo,
   savePromo,
+  saveLogo,
   decorate,
   saveDetails,
   requirePro,
@@ -141,6 +142,10 @@ export async function openApp(file, env = process.env, schema) {
       const { pathname, searchParams } = new URL(req.url, 'http://localhost')
       if (!pathname.startsWith('/api/')) {
         const page = pagePath(pathname)
+        if (page === '/mitra/hpp') {
+          res.setHeader('Location', '/mitra/pro#hpp')
+          return send('', 308, 'text/plain')
+        }
         if (page && pathname.startsWith('/lapak')) {
           res.setHeader('Location', page)
           return send('', 308, 'text/plain')
@@ -163,6 +168,7 @@ export async function openApp(file, env = process.env, schema) {
       else limit('api:' + ip, 360)
       if (pathname === '/api/chat/events') limit('streams:' + ip, 60)
       const large = [
+        '/api/profile',
         '/api/product',
         '/api/payment',
         '/api/payment-settings',
@@ -332,6 +338,31 @@ export async function openApp(file, env = process.env, schema) {
         }
         if (pathname === '/api/reviews')
           return reviews({ db, buyer, b, read: get, query: searchParams, limit, ip, changes })
+        if (route === 'POST /api/favorites') {
+          check(buyer, 'Masuk sebagai pembeli untuk menyimpan favorit.', 401)
+          check(b.buyer === buyer.id, 'Akun sudah berubah. Muat ulang halaman.', 409)
+          limit('favorites:' + buyer.id, 60)
+          const product = str(b.product, 64, true)
+          check(typeof b.saved === 'boolean')
+          if (b.saved) {
+            check(
+              await one(
+                'SELECT p.id FROM products p JOIN shops s ON s.id=p.shop WHERE p.id=? AND p.available=1 AND (s.example=0 OR ?=1)',
+                product,
+                env.DEMO === '0' ? 0 : 1,
+              ),
+              'Item tidak tersedia.',
+              404,
+            )
+            await run(
+              'INSERT INTO buyer_favorites(buyer,product) VALUES(?,?) ON CONFLICT DO NOTHING',
+              buyer.id,
+              product,
+            )
+          } else await run('DELETE FROM buyer_favorites WHERE buyer=? AND product=?', buyer.id, product)
+          changes.add('buyer:' + buyer.id)
+          return { ok: true }
+        }
         if (route === 'GET /api/gallery') {
           const row = await one(
             'SELECT g.photo FROM product_gallery g JOIN products p ON p.id=g.product JOIN memberships m ON m.shop=p.shop WHERE g.product=? AND g.slot=? AND m.ends>? AND (p.available=1 OR p.shop=?)',
@@ -369,6 +400,14 @@ export async function openApp(file, env = process.env, schema) {
             audience: recipient,
             expires: session.expires,
           }
+        }
+        if (route === 'GET /api/logo') {
+          const logo = await one(
+            'SELECT l.photo FROM shop_logos l JOIN memberships m ON m.shop=l.shop AND m.logo=l.id WHERE l.id=?',
+            str(searchParams.get('id'), 64, true),
+          )
+          check(logo, 'Logo tidak tersedia.', 404)
+          return logo
         }
         if (route === 'GET /api/photo') {
           const product = await one(
@@ -463,7 +502,16 @@ export async function openApp(file, env = process.env, schema) {
                 )
               ).map(parseOrder)
             : []
-          return { revision, shops, products, orders, owner: owner || null, buyer }
+          const favorites = buyer
+            ? (
+                await all(
+                  'SELECT f.product FROM buyer_favorites f JOIN products p ON p.id=f.product JOIN shops s ON s.id=p.shop WHERE f.buyer=? AND (s.example=0 OR ?=1)',
+                  buyer.id,
+                  env.DEMO === '0' ? 0 : 1,
+                )
+              ).map((row) => row.product)
+            : []
+          return { revision, shops, products, orders, owner: owner || null, buyer, favorites }
         }
         if (route === 'POST /api/buyer') {
           check(!session?.owner, 'Keluar dari lapak sebelum masuk sebagai pembeli.', 403)
@@ -526,6 +574,7 @@ export async function openApp(file, env = process.env, schema) {
             ...profile(b),
             owner.id,
           )
+          if (b.logo !== undefined) await saveLogo(db, owner, b.logo)
           const updated = await shopById(owner.id)
           if (
             ['phone', 'lat', 'lng', 'name', 'address', 'city', 'province', 'kind'].some(
@@ -768,7 +817,8 @@ export async function openApp(file, env = process.env, schema) {
                 province,
                 phone,
                 example,
-                ...(plan.active && !example ? { pro: true, logo: plan.logo } : {}),
+                ...(plan.active && !example ? { pro: true } : {}),
+                ...(plan.logo ? { logo: plan.logo } : {}),
               }),
             )
           }
@@ -900,7 +950,7 @@ export async function openApp(file, env = process.env, schema) {
       })
       // No database connection stays open for a stream. Publish only after commit.
       if (streaming) return events.subscribe(result, ip, res)
-      if (get && ['/api/photo', '/api/gallery'].includes(pathname)) {
+      if (get && ['/api/photo', '/api/gallery', '/api/logo'].includes(pathname)) {
         return send(
           Buffer.from(result.photo.slice(23), 'base64'),
           200,

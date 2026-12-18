@@ -82,7 +82,58 @@ import '@fontsource-variable/plus-jakarta-sans'
 import './style.css'
 import './reports.css'
 
-const defaults = { sort: 'auto', area: '', budget: '' }
+const defaults = { sort: 'auto', area: '', minPrice: '', maxPrice: '' }
+const foodPrompts = ['Mau jajan apa', 'Lagi pengin makan apa', 'Ngidam apa hari ini']
+const servicePrompts = ['Butuh jasa apa', 'Mau dibantu apa', 'Mau beresin apa']
+
+function SearchPrompt({ service }) {
+  const prompts = service ? servicePrompts : foodPrompts
+  const [text, setText] = useState(prompts[0])
+  useEffect(() => {
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    let timer
+    function start() {
+      clearTimeout(timer)
+      setText(prompts[0])
+      if (motion.matches || document.hidden) return
+      let index = 0
+      function next() {
+        index = (index + 1) % prompts.length
+        const phrase = prompts[index]
+        let length = 0
+        function type() {
+          setText(phrase.slice(0, ++length))
+          if (length < phrase.length) timer = setTimeout(type, 54)
+          else if (index !== 0) timer = setTimeout(next, 4200)
+        }
+        type()
+      }
+      timer = setTimeout(next, 4200)
+    }
+    start()
+    motion.addEventListener('change', start)
+    document.addEventListener('visibilitychange', start)
+    return () => {
+      clearTimeout(timer)
+      motion.removeEventListener('change', start)
+      document.removeEventListener('visibilitychange', start)
+    }
+  }, [prompts])
+  return (
+    <h1 aria-label={prompts[0] + '?'}>
+      <span aria-hidden="true" className="typedPrompt">
+        {text}
+        {prompts.includes(text) ? (
+          <span key="question" className="promptMark">
+            ?
+          </span>
+        ) : (
+          <span key="cursor" className="typeCursor" />
+        )}
+      </span>
+    </h1>
+  )
+}
 const nav = [
   ['Jelajah', Compass],
   ['Favorit', Heart, '/favorit'],
@@ -108,7 +159,17 @@ function App() {
   }
   const [data, setData] = useState(null)
   const [city, setCity] = useState(localStorage.city || '')
-  const [favorites, setFavorites] = useState(() => JSON.parse(localStorage.faves || '[]'))
+  // The former localStorage.faves list has no known owner. Never bind it to a new session.
+  const [guestFavorites, setGuestFavorites] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('guestFavorites') || '[]')
+      return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : []
+    } catch {
+      return []
+    }
+  })
+  const lastBuyer = useRef(null)
+  const [savingFavorite, setSavingFavorite] = useState('')
   const [cat, setCat] = useState('')
   const [term, setTerm] = useState('')
   const [filters, setFilters] = useState(defaults)
@@ -150,6 +211,17 @@ function App() {
     timer.current = setTimeout(() => setMessage(''), 3200)
   }
   const refresh = useRefresh('state', (next) => {
+    if (lastBuyer.current && lastBuyer.current !== next.buyer?.id) {
+      show(null)
+      setCart(null)
+      setMessage('')
+      setPosition(null)
+    }
+    if (next.owner || next.buyer) {
+      setGuestFavorites([])
+      sessionStorage.removeItem('guestFavorites')
+    }
+    lastBuyer.current = next.buyer?.id
     setData(next)
     setFailed(false)
   })
@@ -168,7 +240,7 @@ function App() {
   }, [data])
   useEffect(() => {
     refresh().catch(() => setFailed(true))
-    return watchSession()
+    return watchSession(refresh)
   }, [])
   useEffect(() => {
     const id = setInterval(() => {
@@ -219,7 +291,8 @@ function App() {
   const local = data.shops.filter((s) => s.city === current && s.kind === kind)
   const products = data.products.filter((p) => p.available)
   const explore = page === 'Jelajah'
-  const favPage = page === 'Favorit'
+  const favPage = page === 'Favorit' && !data.owner
+  const favorites = data.owner ? [] : data.buyer ? data.favorites : guestFavorites
   const hasFilters = Object.keys(defaults).some((k) => defaults[k] !== filters[k])
   const filtered = !!(term.trim() || cat || hasFilters)
   const matches = products.filter((p) => {
@@ -231,7 +304,8 @@ function App() {
       s.kind === kind &&
       (!cat || p.category === cat) &&
       (!filters.area || s.area === filters.area) &&
-      (!filters.budget || p.price <= Number(filters.budget)) &&
+      (filters.minPrice === '' || p.price >= Number(filters.minPrice)) &&
+      (filters.maxPrice === '' || p.price <= Number(filters.maxPrice)) &&
       normalize(term)
         .split(' ')
         .every((w) => terms.includes(w))
@@ -250,21 +324,36 @@ function App() {
     .map((shop) => ({ shop, items: storeItems(data, shop) }))
     .filter((l) => l.items.length)
     .sort((a, b) => b.items.reduce((n, p) => n + p.sold, 0) - a.items.reduce((n, p) => n + p.sold, 0))
-  const open = (shop, item = null, checkout = false) => {
+  const open = (shop, addItem = null) => {
     const prev = cart?.shop === shop.id ? cart.qty : {}
-    const qty = item ? { ...prev, [item.id]: (prev[item.id] || 0) + 1 } : prev
-    show({ type: 'order', shop, qty, checkout })
+    const qty = addItem ? { ...prev, [addItem.id]: Math.min(100, (prev[addItem.id] || 0) + 1) } : prev
+    show({ type: 'order', shop, qty })
   }
-  const toggle = (id) => {
-    const next = favorites.includes(id) ? favorites.filter((f) => f !== id) : [...favorites, id]
-    localStorage.faves = JSON.stringify(next)
-    setFavorites(next)
-    notify(next.includes(id) ? 'Disimpan di Favorit' : 'Dihapus dari Favorit')
+  const toggle = async (id) => {
+    if (data.owner || savingFavorite) return
+    const saved = !favorites.includes(id)
+    try {
+      if (data.buyer) {
+        setSavingFavorite(id)
+        await api('favorites', { buyer: data.buyer.id, product: id, saved })
+        await refresh()
+      } else {
+        const next = saved ? [...favorites, id] : favorites.filter((f) => f !== id)
+        sessionStorage.setItem('guestFavorites', JSON.stringify(next))
+        setGuestFavorites(next)
+      }
+      notify(saved ? 'Disimpan di Favorit' : 'Dihapus dari Favorit')
+    } catch (err) {
+      if (err.status === 401 || err.status === 409) await refresh().catch(() => {})
+      notify(err.message)
+    } finally {
+      setSavingFavorite('')
+    }
   }
   const cartCount = Object.values(cart?.qty || {}).reduce((a, b) => a + b, 0)
   const close = () => show(null)
   const visible = all || filtered || favPage ? matches : matches.slice(0, 4)
-  const blocked = data.owner && ['Akun pembeli', 'Pesanan'].includes(page)
+  const blocked = data.owner && ['Akun pembeli', 'Pesanan', 'Favorit'].includes(page)
   return (
     <div className="buyerShell">
       <header>
@@ -283,20 +372,22 @@ function App() {
             <ChevronDown size={15} />
           </button>
           <nav>
-            {nav.map(([name, Icon, path]) => (
-              <button
-                key={name}
-                aria-current={page === name ? 'page' : undefined}
-                className={page === name ? 'on' : ''}
-                onClick={() => go(path || home)}
-              >
-                <Icon />
-                {name}
-                {name === 'Pesanan' && data.orders.some((o) => o.unread > 0) && (
-                  <span className="unreadDot" aria-label="Pesan baru" />
-                )}
-              </button>
-            ))}
+            {nav
+              .filter(([name]) => !data.owner || name !== 'Favorit')
+              .map(([name, Icon, path]) => (
+                <button
+                  key={name}
+                  aria-current={page === name ? 'page' : undefined}
+                  className={page === name ? 'on' : ''}
+                  onClick={() => go(path || home)}
+                >
+                  <Icon />
+                  {name}
+                  {name === 'Pesanan' && data.orders.some((o) => o.unread > 0) && (
+                    <span className="unreadDot" aria-label="Pesan baru" />
+                  )}
+                </button>
+              ))}
           </nav>
           <div className="row tools">
             {data.buyer && (
@@ -340,9 +431,7 @@ function App() {
         {explore && (
           <>
             <div className="startHead">
-              <h1>
-                Lagi cari apa<span>?</span>
-              </h1>
+              <SearchPrompt key={kind} service={service} />
               <form
                 className="search"
                 onSubmit={(e) => {
@@ -489,8 +578,8 @@ function App() {
                     <article className="card" key={p.id}>
                       <button
                         className="cover"
-                        onClick={() => open(shop, p)}
-                        aria-label={'Pesan ' + p.name}
+                        onClick={() => open(shop)}
+                        aria-label={'Lihat ' + p.name + ' di ' + shop.name}
                       >
                         <ItemImg p={p} />
                         {!favPage &&
@@ -502,25 +591,29 @@ function App() {
                             </span>
                           )}
                       </button>
-                      <button
-                        className={'heart ' + (fav ? 'liked' : '')}
-                        aria-pressed={fav}
-                        aria-label={'Favorit ' + p.name}
-                        onClick={(event) => {
-                          if (!fav && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-                            event.currentTarget
-                              .querySelector('svg')
-                              .animate?.(
-                                { scale: ['0.8', '1.28', '0.94', '1'] },
-                                { duration: 380, easing: 'ease-out' },
-                              )
-                          toggle(p.id)
-                        }}
-                      >
-                        <Heart fill={fav ? 'currentColor' : 'none'} />
-                      </button>
+                      {!data.owner && (
+                        <button
+                          className={'heart ' + (fav ? 'liked' : '')}
+                          disabled={!!savingFavorite}
+                          aria-busy={savingFavorite === p.id}
+                          aria-pressed={fav}
+                          aria-label={'Favorit ' + p.name}
+                          onClick={(event) => {
+                            if (!fav && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+                              event.currentTarget
+                                .querySelector('svg')
+                                .animate?.(
+                                  { scale: ['0.8', '1.28', '0.94', '1'] },
+                                  { duration: 380, easing: 'ease-out' },
+                                )
+                            toggle(p.id)
+                          }}
+                        >
+                          <Heart fill={fav ? 'currentColor' : 'none'} />
+                        </button>
+                      )}
                       <div className="cardBody">
-                        <button className="product" onClick={() => open(shop, p)}>
+                        <button className="product" onClick={() => open(shop)}>
                           {p.name}
                         </button>
                         <button className="by" onClick={() => open(shop)}>
@@ -892,9 +985,20 @@ function CancelOrder({ order, shop, close, refresh }) {
 function Filter({ filters, local, apply, close, setPosition }) {
   const [f, set] = useState(filters)
   const { busy, run, error } = useAction()
+  const invalid = f.minPrice !== '' && f.maxPrice !== '' && Number(f.minPrice) > Number(f.maxPrice)
   return (
     <Modal title="Filter pencarian" close={close}>
-      <div className="stack">
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (invalid) return
+          run(async () => {
+            if (f.sort === 'near') setPosition(await getPosition())
+            apply(f)
+          })
+        }}
+      >
         <label>
           Urutkan
           <select value={f.sort} onChange={(e) => set({ ...f, sort: e.target.value })}>
@@ -914,35 +1018,78 @@ function Filter({ filters, local, apply, close, setPosition }) {
             ))}
           </select>
         </label>
-        <label>
-          Harga maksimal (Rp)
-          <input
-            type="number"
-            min="0"
-            value={f.budget}
-            placeholder="Tanpa batas"
-            onChange={(e) => set({ ...f, budget: e.target.value })}
-          />
-        </label>
+        <fieldset className="priceRange">
+          <legend>Rentang harga (Rp)</legend>
+          <div className="two">
+            <label>
+              Minimum
+              <input
+                type="number"
+                inputMode="numeric"
+                min="0"
+                max="100000000"
+                aria-label="Harga minimal (Rp)"
+                placeholder="0"
+                value={f.minPrice}
+                onChange={(e) => set({ ...f, minPrice: e.target.value })}
+              />
+            </label>
+            <label>
+              Maksimum
+              <input
+                type="number"
+                inputMode="numeric"
+                min="0"
+                max="100000000"
+                aria-label="Harga maksimal (Rp)"
+                placeholder="Tanpa batas"
+                value={f.maxPrice}
+                onChange={(e) => set({ ...f, maxPrice: e.target.value })}
+              />
+            </label>
+          </div>
+          {invalid && (
+            <p className="error" role="alert">
+              Harga minimum tidak boleh melebihi maksimum.
+            </p>
+          )}
+          <div className="row wrap">
+            {[
+              [0, 20000, '≤ 20 ribu'],
+              [20000, 50000, '20–50 ribu'],
+              [50000, 100000, '50–100 ribu'],
+              [100000, '', '≥ 100 ribu'],
+            ].map(([low, high, label]) => {
+              const selected = f.minPrice === String(low) && f.maxPrice === String(high)
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() =>
+                    set({
+                      ...f,
+                      minPrice: selected ? '' : String(low),
+                      maxPrice: selected ? '' : String(high),
+                    })
+                  }
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>
         <div className="row">
-          <button className="secondary" onClick={() => set(defaults)}>
+          <button type="button" className="secondary" onClick={() => set(defaults)}>
             Reset
           </button>
-          <button
-            className="primary grow"
-            disabled={busy}
-            onClick={() =>
-              run(async () => {
-                if (f.sort === 'near') setPosition(await getPosition())
-                apply(f)
-              })
-            }
-          >
+          <button className="primary grow" disabled={busy || invalid}>
             Terapkan
           </button>
         </div>
         {error}
-      </div>
+      </form>
     </Modal>
   )
 }

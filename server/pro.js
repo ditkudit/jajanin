@@ -1,7 +1,7 @@
 import { randomBytes, createHash } from 'node:crypto'
 import { check, str, phoneNumber } from './market.js'
 import { image, meters } from './checkout.js'
-import { calculate, proTerms } from '../src/domain.js'
+import { calculate, proTerms, logoLimit } from '../src/domain.js'
 import { reviewSummary } from './reviews.js'
 
 const day = 86400000
@@ -215,10 +215,21 @@ export async function savePromo(db, owner, b) {
     greeting: str(b.greeting ?? '', 240),
     extra: contacts,
   }
-  let logo = plan.logo
-  if (b.logo) {
-    const photo = image(b.logo)
-    check(photo.length <= 200000, 'Logo terlalu besar.')
+  await db.run('UPDATE memberships SET customization=? WHERE shop=?', JSON.stringify(custom), owner.id)
+  // Older clients may still send the logo with the Pro branding form.
+  if (b.logo !== undefined) await saveLogo(db, owner, b.logo)
+}
+
+export async function saveLogo(db, owner, value) {
+  await member(db, owner)
+  let logo = null
+  if (value !== null) {
+    check(
+      typeof value === 'string' && value.length <= 23 + 4 * Math.ceil(logoLimit / 3),
+      'Logo maksimal 1 MB.',
+      413,
+    )
+    const photo = image(value, logoLimit)
     logo = hash(owner.id + photo)
     await db.run(
       'INSERT INTO shop_logos(id,shop,photo) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING',
@@ -226,19 +237,14 @@ export async function savePromo(db, owner, b) {
       owner.id,
       photo,
     )
-  } else if (b.logo === null) logo = null
-  await db.run(
-    'UPDATE memberships SET customization=?,logo=? WHERE shop=?',
-    JSON.stringify(custom),
-    logo,
-    owner.id,
-  )
+  }
+  await db.run('UPDATE memberships SET logo=? WHERE shop=?', logo, owner.id)
 }
 
 export async function decorate(db, shops, products, privateShop = false) {
   const ratings = await reviewSummary(db, privateShop)
   const plans = await db.all(
-    'SELECT shop,ends,approved,valid_count,customization FROM memberships WHERE (ends>? OR valid_count>=6)' +
+    'SELECT shop,ends,approved,valid_count,customization,logo FROM memberships WHERE (ends>? OR valid_count>=6 OR logo IS NOT NULL)' +
       (privateShop ? ' AND shop=?' : ''),
     Date.now(),
     ...(privateShop ? [privateShop] : []),
@@ -247,6 +253,7 @@ export async function decorate(db, shops, products, privateShop = false) {
   for (const shop of shops) {
     const m = members.get(shop.id)
     Object.assign(shop, ratings.get(shop.id))
+    if (m?.logo) shop.logo = '/api/logo?id=' + m.logo
     if (m?.valid_count >= 6) shop.pioneer = true
     if (m?.ends > Date.now())
       Object.assign(shop, { pro: true, verified: !!m.approved }, JSON.parse(m.customization))

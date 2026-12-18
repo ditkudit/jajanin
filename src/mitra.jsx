@@ -44,7 +44,7 @@ function Portal() {
       setMessage('')
     }
     window.addEventListener('popstate', back)
-    const stop = watchSession()
+    const stop = watchSession(refresh)
     return () => {
       stop()
       window.removeEventListener('popstate', back)

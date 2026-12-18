@@ -81,6 +81,7 @@ test(
     source.exec(`
     INSERT INTO shops(id,name,lat,lng) VALUES('s','Kedai',-5.123456,105.456789);
     INSERT INTO products(id,shop,price,keywords) VALUES('p','s',12500,'es');
+    INSERT INTO buyer_favorites VALUES('b','p');
     INSERT INTO orders(id,customer,shop,scope,status,items,created) VALUES('o','b','s','s','Baru','[]',1700000000123);
     INSERT INTO orders(id,customer,shop,scope,status,items,finished) VALUES('done','b','s','s','Selesai','[]',1700000000123);
     INSERT INTO confirmations VALUES('o','012345');
@@ -100,6 +101,7 @@ test(
       shops: 1,
       products: 1,
       buyers: 1,
+      buyer_favorites: 1,
       sessions: 1,
       orders: 3,
       buyer_cancellations: 1,

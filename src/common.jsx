@@ -40,7 +40,8 @@ export async function api(path, body, signal) {
   if (!res.ok) throw Object.assign(new Error(response.error), { status: res.status })
   if (body && (path === 'access' || path === 'buyer')) {
     // Notify other tabs without copying tokens or personal data to browser storage.
-    localStorage.setItem('sessionChanged', String(Date.now()))
+    sessionStorage.removeItem('guestFavorites')
+    localStorage.setItem('sessionChanged', formKey())
   }
   return response
 }
@@ -294,13 +295,26 @@ export function Order({ order, shop, children, confirmation, openShop }) {
   )
 }
 
-export function watchSession() {
-  const onSession = (event) => {
-    if (event.key === 'sessionChanged' || event.persisted) location.reload()
+export function watchSession(refresh) {
+  let hiddenAt = 0
+  function recheck() {
+    if (document.hidden) hiddenAt = Date.now()
+    else if (hiddenAt && Date.now() - hiddenAt > 30000) {
+      hiddenAt = 0
+      refresh(true).catch(() => {})
+    }
   }
+  const onSession = (event) => {
+    if (event.key === 'sessionChanged' || event.persisted) {
+      sessionStorage.removeItem('guestFavorites')
+      location.reload()
+    }
+  }
+  document.addEventListener('visibilitychange', recheck)
   window.addEventListener('storage', onSession)
   window.addEventListener('pageshow', onSession)
   return () => {
+    document.removeEventListener('visibilitychange', recheck)
     window.removeEventListener('storage', onSession)
     window.removeEventListener('pageshow', onSession)
   }

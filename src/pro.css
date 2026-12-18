@@ -44,6 +44,64 @@
   background: #ffda9a;
   color: #47331b;
 }
+.proHero .proTerms {
+  font-size: 12px;
+  margin-top: 8px;
+  color: #c0ded5;
+}
+.proHero.compactPlan {
+  padding: 16px 22px;
+  border-radius: 16px;
+}
+.compactPlan > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  justify-content: space-between;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.proHero.compactPlan h2 {
+  margin: 0;
+  font: 700 14px var(--round);
+  letter-spacing: 0;
+}
+.compactPlan p,
+.compactPlan .primary,
+.compactPlan .proPrices {
+  display: none;
+}
+.proSections {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+}
+.proSections button {
+  font-size: 14px;
+  padding: 10px 0 13px;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
+}
+.proSections [aria-pressed='true'] {
+  color: var(--strong);
+  border-bottom-color: var(--accent);
+}
+.proPage .calc {
+  min-width: 0;
+  margin-top: 0;
+}
+@media (max-width: 420px) {
+  .proSections {
+    gap: 14px;
+  }
+  .proSections button {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .proPage .planTable > div {
+    grid-template-columns: 1fr 0.82fr 1.3fr;
+  }
+}
 .proHero .primary svg {
   color: inherit;
 }

@@ -11,7 +11,8 @@ import {
 } from './checkout'
 import { ShopFields, EditShop, Verify, ThreadButton, Conversation } from './market'
 import { Reports, ReceiptButton, Receipt } from './reports'
-import { ProPage, resizePhoto } from './pro'
+import { ProPage } from './pro'
+import { resizePhoto } from './photos'
 import React, { useState, useEffect } from 'react'
 import {
   Banknote,
@@ -21,7 +22,6 @@ import {
   LockKeyhole,
   ClipboardList,
   BookOpen,
-  Calculator,
   LogOut,
   ArrowUpRight,
   Store,
@@ -210,8 +210,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
             ['Laporan', ChartColumn, '/mitra/laporan'],
             ['Chat masuk', MessageCircle, '/mitra/chat', 'Chat'],
             [catalog, BookOpen, '/mitra/katalog'],
-            ['Kalkulator HPP', Calculator, '/mitra/hpp', 'HPP'],
-            ...(!shop.example ? [['Jajanin Pro', Crown, '/mitra/pro', 'Pro']] : []),
+            ['Jajanin Pro', Crown, '/mitra/pro', 'Pro'],
           ].map(([name, Icon, path, short]) => (
             <a
               href={path}
@@ -253,9 +252,13 @@ export function Merchant({ data, go, refresh, notify, section }) {
       <main className="dashboard">
         <div className="partnerTop spread">
           <div className="row grow">
-            <span className="shopMark">
-              <Store size={22} />
-            </span>
+            {shop.logo ? (
+              <img className="shopLogo" src={shop.logo} alt="Logo lapak" />
+            ) : (
+              <span className="shopMark">
+                <Store size={22} />
+              </span>
+            )}
             <div className="grow">
               <h2>{shop.name}</h2>
               <p>
@@ -327,7 +330,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
             open={(id) => show({ type: 'receipt', id })}
           />
         )}
-        {modal?.type === 'receipt' && <Receipt id={modal.id} close={close} />}
+        {modal?.type === 'receipt' && <Receipt id={modal.id} close={close} currentLogo={shop.logo} />}
         {tab === 'Pesanan' && (
           <>
             <div className="spread wrap heading">
@@ -500,7 +503,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
                 (full ? (
                   <button className="secondary" onClick={() => go('/mitra/pro')}>
                     <Crown />
-                    Tambah dengan Pro
+                    Lihat manfaat Pro
                   </button>
                 ) : (
                   <button className="primary" onClick={() => show({ type: 'product' })}>
@@ -517,7 +520,8 @@ export function Merchant({ data, go, refresh, notify, section }) {
             {!pro && (
               <p className="fine">
                 Paket Gratis · {products.length} dari {proTerms.freeItems} item.{' '}
-                {full && 'Item yang sudah ada tetap dapat diedit dan dijual.'}
+                {full &&
+                  'Item lama tetap bisa dijual dan diedit. Pro membuka katalog tanpa batas, galeri foto, dan laporan laba.'}
               </p>
             )}
             {products.map((p, i) => (
@@ -553,15 +557,11 @@ export function Merchant({ data, go, refresh, notify, section }) {
             ))}
           </>
         )}
-        {tab === 'Kalkulator HPP' && (
-          <CalculatorTab recipes={dash.recipes} {...{ after, products, go, pro }} />
+        {tab === 'Jajanin Pro' && (
+          <ProPage {...{ shop, after, notify }} ends={pro ? dash.pro.ends : 0}>
+            <CalculatorTab recipes={dash.recipes} {...{ after, products, pro }} />
+          </ProPage>
         )}
-        {tab === 'Jajanin Pro' &&
-          (shop.example ? (
-            <p className="notice">Daftarkan lapak sendiri untuk mencoba Jajanin Pro.</p>
-          ) : (
-            <ProPage {...{ shop, after, notify, go }} ends={pro ? dash.pro.ends : 0} />
-          ))}
         {modal?.type === 'thread' && (
           <Conversation
             channel={channel}
@@ -762,7 +762,7 @@ const newRecipe = () => ({
   portions: 1,
   margin: 30,
 })
-function CalculatorTab({ recipes, after, products, pro, go }) {
+function CalculatorTab({ recipes, after, products, pro }) {
   const [form, set] = useState(newRecipe)
   const { busy, run, error } = useAction()
   const result = calculate(form)
@@ -792,10 +792,6 @@ function CalculatorTab({ recipes, after, products, pro, go }) {
             </p>
           </details>
         ))}
-        <button className="primary" onClick={() => go('/mitra/pro')}>
-          <Crown />
-          Lihat Jajanin Pro
-        </button>
       </section>
     )
   const stored = new Map(
@@ -842,7 +838,7 @@ function CalculatorTab({ recipes, after, products, pro, go }) {
     <section className="calc top">
       <form className="panel stack" onSubmit={save}>
         <div className="spread">
-          <h3>Hitung HPP menu</h3>
+          <h3>Hitung biaya per item</h3>
           <button type="button" className="link" onClick={() => set(newRecipe())}>
             <Plus />
             Baru
