@@ -5,12 +5,19 @@ import { proTables } from './pro.js'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { cancellationTable, connectPostgres, openSQLite, schemaVersion } from './database.js'
+import {
+  cancellationTable,
+  favoritesTable,
+  connectPostgres,
+  openSQLite,
+  schemaVersion,
+} from './database.js'
 
 const tables = [
   'shops',
   'products',
   'buyers',
+  'buyer_favorites',
   'sessions',
   'orders',
   'receipt_shops',
@@ -97,6 +104,7 @@ export async function importDatabase(db, env, schema = 'jajanin') {
       await tx`SET LOCAL search_path TO ${tx(schema)}`
       await tx.unsafe(ddl)
       await tx.unsafe(cancellationTable)
+      await tx.unsafe(favoritesTable)
       for (const statement of [...checkoutTables, ...notificationTables, ...reviewTables, ...proTables])
         await tx.unsafe(statement)
       const counts = {}
