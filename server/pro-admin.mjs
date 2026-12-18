@@ -6,7 +6,15 @@ import { check, phoneNumber, str } from './market.js'
 import { settle } from './pro.js'
 
 // Operator-only. This module is never imported by the web server.
-export async function administer(db, action, code, evidence) {
+export async function administer(db, action, code, evidence, reply) {
+  if (action === 'reports')
+    return db.all(
+      'SELECT r.id,m.code,s.name,r.reason,r.note,r.created FROM shop_reports r JOIN shops s ON s.id=r.shop JOIN memberships m ON m.shop=s.id WHERE r.resolved IS NULL ORDER BY r.created',
+    )
+  if (action === 'permits')
+    return db.all(
+      'SELECT m.code,s.name,p.nib,p.deadline,p.cleared,p.paused FROM shop_permits p JOIN shops s ON s.id=p.shop JOIN memberships m ON m.shop=p.shop ORDER BY p.deadline',
+    )
   if (action === 'list')
     return db.all(
       'SELECT m.code,s.name,s.phone,m.confirmed IS NOT NULL AS confirmed,m.approved,source.code AS inviter,s.lat,s.lng,i.shared_ip,i.cleared,i.awarded FROM memberships m JOIN shops s ON s.id=m.shop LEFT JOIN invitations i ON i.invitee=m.shop LEFT JOIN memberships source ON source.shop=i.inviter ORDER BY s.name',
@@ -17,6 +25,49 @@ export async function administer(db, action, code, evidence) {
     str(code, 12, true).toUpperCase(),
   )
   check(row, 'Kode lapak tidak ditemukan.')
+  if (action === 'resolve') {
+    check(
+      await db.run(
+        'UPDATE shop_reports SET resolved=?,reply=? WHERE shop=? AND id=? AND resolved IS NULL',
+        Date.now(),
+        str(reply, 500, true),
+        row.id,
+        str(evidence, 64, true),
+      ),
+      'Laporan aktif tidak ditemukan.',
+    )
+    return { updated: true }
+  }
+  if (['approve-permit', 'pause', 'resume'].includes(action)) {
+    const permit = await db.one('SELECT * FROM shop_permits WHERE shop=?' + db.lock, row.id)
+    check(permit, 'Data perizinan tidak ditemukan.')
+    if (action === 'approve-permit') {
+      check(
+        permit.nib && !permit.paused && row.confirmed === row.phone && evidence === '--izin-diperiksa',
+        'Konfirmasi WhatsApp dan periksa NIB, KBLI, standar produk dan izin terkait terlebih dahulu.',
+      )
+      check(
+        !(await db.one(
+          'SELECT shop FROM shop_permits WHERE shop<>? AND nib=? AND (paused IS NOT NULL OR cleared IS NOT NULL)',
+          row.id,
+          permit.nib,
+        )),
+        'NIB perlu ditinjau.',
+      )
+      await db.run('UPDATE shop_permits SET cleared=? WHERE shop=?', Date.now(), row.id)
+    } else {
+      check(
+        evidence === '--kasus-diperiksa',
+        'Periksa laporan, bukti dan identitas lapak terlebih dahulu.',
+      )
+      await db.run(
+        'UPDATE shop_permits SET paused=? WHERE shop=?',
+        action === 'pause' ? Date.now() : null,
+        row.id,
+      )
+    }
+    return { updated: true }
+  }
   if (action === 'reviews')
     return db.all(
       'SELECT order_id,stars,body,hidden FROM reviews WHERE shop=? ORDER BY created DESC',
@@ -72,7 +123,7 @@ async function main() {
   const [action, code, arg] = process.argv.slice(2)
   check(
     action,
-    'Gunakan list, confirm-phone, verify-store, clear-location, revoke, reviews, hide-review, atau show-review.',
+    'Gunakan list, reports, resolve, permits, approve-permit, pause, resume, confirm-phone, verify-store, clear-location, revoke, reviews, hide-review, atau show-review.',
   )
   try {
     process.loadEnvFile()
@@ -83,18 +134,21 @@ async function main() {
     process.env.DB_DRIVER || process.env.DATABASE_URL || process.env.DB_FILE,
     'Tentukan konfigurasi database aplikasi terlebih dahulu.',
   )
-  let evidence = arg
-  if (action === 'confirm-phone') {
+  let evidence = arg,
+    reply
+  if (action === 'confirm-phone' || action === 'resolve') {
     const input = createInterface({ input: process.stdin, output: process.stdout })
     try {
-      evidence = await input.question('Nomor WhatsApp yang sudah dibuktikan pemiliknya: ')
+      if (action === 'resolve')
+        reply = await input.question('Jawaban untuk pelapor tanpa menyertakan data pribadi: ')
+      else evidence = await input.question('Nomor WhatsApp yang sudah dibuktikan pemiliknya: ')
     } finally {
       input.close()
     }
   }
   const store = await openStore(process.env.DB_FILE || 'data/jajanin.sqlite', process.env)
   try {
-    const result = await store.transaction((db) => administer(db, action, code, evidence))
+    const result = await store.transaction((db) => administer(db, action, code, evidence, reply))
     console.log(JSON.stringify(result, null, 2))
   } finally {
     await store.close()

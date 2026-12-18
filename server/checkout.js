@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { authenticate, check, str } from './market.js'
 import { notify } from './notifications.js'
+import { checkTrade } from './safety.js'
 import { orderDetails, total } from '../src/domain.js'
 
 // Keep large images and payment instructions off catalog and order-list responses.
@@ -235,6 +236,7 @@ export function locationChecks() {
       limit('gps:' + buyer.id, 20)
       const shop = await shopById(b.shop)
       check(shop && !shop.example, 'Lapak tidak tersedia.')
+      await checkTrade(db, shop)
       const { lat, lng, accuracy, timestamp } = b.position || {}
       const now = Date.now()
       check(
