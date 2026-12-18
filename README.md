@@ -52,6 +52,42 @@ Periksa jumlah dan total Rp41.000. Simpan setelah benar. Untuk pembeli yang data
 - **Ekspor CSV** mencakup seluruh halaman periode terpilih. Pilih **Per transaksi** untuk menjumlahkan total pesanan atau **Per produk** untuk menganalisis jumlah dan subtotal tiap produk. Data pembeli dan catatan tidak disertakan.
 - Pembeli dan pelapak terkait dapat membuka **Struk** pada pesanan selesai lalu mencetak atau menyimpan PDF. Struk memakai harga saat pemesanan serta profil lapak saat pesanan selesai. Untuk transaksi lama tanpa salinan profil, struk memakai profil saat ini. Jajanin tidak memverifikasi pembayaran. Struk simulasi diberi tanda khusus.
 
+## Jajanin Pro dan ulasan
+
+Pelapak lama dan baru dapat membuka **Mitra → Jajanin Pro** di `/mitra/pro` dan menekan **Aktifkan gratis 14 hari** sekali per lapak. Masa coba dimulai saat ditekan. Harga Rp19.000/bulan dan Rp150.000/tahun hanya informasi. Belum ada pembayaran langganan atau perpanjangan otomatis. Pesanan dan riwayat tetap bebas komisi tanpa kuota paket. Batas keamanan pesanan aktif tetap berlaku.
+
+- Gratis mencakup 15 item, laporan dasar, CSV, struk, COD, QRIS dan transfer. Saat Pro habis, semua item yang sudah dibuat tetap bisa dijual dan diedit. Riwayat HPP tetap bisa dibaca.
+- Pro membuka katalog tanpa batas, deskripsi paket, tiga foto tambahan dan tautan video Reels atau TikTok. Pemutar pihak ketiga dimuat setelah pembeli mengetuk **Video**. Ketersediaan video mengikuti izin platform. Banner, dua kontak tambahan, pesan awal WhatsApp, logo struk dan poster QR diatur di halaman Pro. Poster mengarah ke alamat situs saat dicetak. Cetak ulang jika alamat situs berpindah.
+- Di **Kalkulator HPP**, hubungkan satu hitungan dengan satu item. Biaya per unit dan logo struk disalin ketika transaksi selesai selama Pro aktif. Perubahan berikutnya tidak mengubah transaksi lama. Laporan menampilkan omzet dikurangi HPP hanya untuk item yang memiliki catatan biaya. Estimasi ini belum mengurangi biaya yang tidak dimasukkan pelapak. Jam ramai mengikuti jam masuk pesanan yang selesai pada periode terpilih. Pembeli berulang dihitung dari pesanan online. Excel dan cetak PDF mengikuti filter periode dan item tanpa menyertakan kontak pembeli.
+- Di **Pesanan saya**, pembeli dapat memberi 1–5 bintang dan komentar opsional satu kali per pesanan selesai miliknya. Pesanan contoh, pesanan manual, dan pemilik dengan nomor yang sama tidak dapat memberi ulasan. Nilai dan komentar terlihat di detail lapak untuk semua paket. Nama, nomor pesanan dan kontak pembeli tidak dikirim melalui API ulasan publik. Filter teks tidak bisa menjamin komentar bebas data pribadi.
+- Slot **Lapak pilihan di sekitarmu** terpisah dari peringkat penjualan. Urutan jarak memakai koordinat di browser. Paket tidak menambah skor penjualan atau bintang.
+
+### Undangan dan verifikasi manual
+
+Pelapak membagikan tautan dari halaman Pro sebelum teman mendaftar. Kode hanya diterima ketika lapak dibuat. Kedua nomor WhatsApp harus dikonfirmasi admin dan berbeda. Perangkat awal yang sama ditolak, jaringan sama atau jarak kurang dari 25 meter ditahan untuk pemeriksaan. Nomor rekening atau gambar QRIS identik menahan bonus. Lapak undangan perlu jam buka, tiga item aktif dengan foto berbeda, dan tiga pesanan Jajanin yang lunas dan selesai dari sedikitnya dua pembeli lain dalam 14 hari pertama.
+
+Pengundang mendapat 7 hari per undangan valid pertama dan kedua, 14 hari untuk ketiga sampai kelima, lalu 21 hari per undangan beserta lencana Pelopor Komunitas mulai yang keenam. Maksimal 90 hari bonus dalam enam bulan berjalan. Sisa bonus yang melampaui batas menghasilkan satu voucher diskon 50% per undangan terkait. Voucher belum bisa dipakai sampai pembayaran dibuka.
+
+Verifikasi dijalankan oleh operator tepercaya di terminal privat VM. Tidak ada halaman atau endpoint admin publik. Jalankan dari direktori rilis dengan konfigurasi database layanan. Hasil daftar memuat nomor kontak. Jangan menyimpan hasil di log publik atau mengirimkannya ke chat.
+
+```sh
+cd ~/.local/share/jajanin-cd/current
+node --env-file="$HOME/jajanin/.env" server/pro-admin.mjs list
+```
+
+Gunakan awalan perintah Node yang sama, ganti `list` dengan operasi di bawah. `KODE` adalah kode undangan milik lapak yang diperiksa.
+
+| Operasi | Pemeriksaan operator |
+|---|---|
+| `confirm-phone KODE` | Cocokkan lapak dengan pemiliknya dan uji kendali WhatsApp memakai pesan tantangan unik yang dibalas dari nomor terdaftar. Masukkan nomor ketika diminta. Satu nomor hanya boleh terkonfirmasi pada satu lapak. |
+| `verify-store KODE --usaha-diperiksa` | Periksa bukti usaha atau identitas setelah nomor dikonfirmasi. Lencana tampil hanya saat Pro aktif. Jangan unggah dokumen identitas ke repositori. |
+| `clear-location KODE --lokasi-diperiksa` | Gunakan kode penerima undangan setelah memastikan kedua usaha benar-benar berbeda meski berdekatan atau berbagi jaringan. Syarat lain tetap berlaku. |
+| `revoke KODE` | Cabut konfirmasi nomor dan lencana. Bonus yang sudah terbit tidak ditarik otomatis. |
+| `reviews KODE` | Tinjau ulasan dan ID pesanan untuk moderasi secara privat. |
+| `hide-review KODE ID` atau `show-review KODE ID` | Sembunyikan atau pulihkan ulasan beserta kontribusinya pada rata-rata. |
+
+Muat ulang halaman setelah perubahan admin. Pergantian nomor memerlukan verifikasi ulang. Pencocokan memakai hash cookie acak browser pertama dan hash jaringan pendaftaran. Cookie perangkat berlaku 180 hari. Penghapusan cookie, perangkat berbeda, GPS yang dimanipulasi, perubahan gambar QRIS, foto palsu dan kolusi transaksi masih mungkin terjadi. Verifikasi WhatsApp bersifat manual sampai OTP tersedia. Periksa aktivitas mencurigakan sebelum memberi persetujuan.
+
 ## Notifikasi pesanan
 
 - Setelah masuk, buka ikon **lonceng** di bagian atas Jajanin atau Jajanin Mitra. Ketuk notifikasi untuk menuju pesanan terkait atau pilih **Tandai semua dibaca**. Status baca tersimpan per akun untuk 50 pemberitahuan terakhir. Data contoh dan catatan kasir tidak menghasilkan notifikasi.

@@ -227,6 +227,7 @@ export function Contact({ shop }) {
         {!!shop.example && <span className="tag">Lapak contoh</span>}
       </div>
       {shop.about && <p>{shop.about}</p>}
+      {shop.promo && <p className="shopPromo">{shop.promo}</p>}
       {shop.hours && <p>{shop.hours}</p>}
       <a className="mapLink" href={maps(shop)} target="_blank" rel="noreferrer">
         <MapPin size={19} />
@@ -245,15 +246,22 @@ export function Contact({ shop }) {
           <Chat
             phone={shop.phone}
             text={
+              shop.greeting ||
               'Halo ' +
-              shop.name +
-              ', saya mau tanya tentang ' +
-              (shop.kind === 'Jasa' ? 'layanan' : 'menu') +
-              '.'
+                shop.name +
+                ', saya mau tanya tentang ' +
+                (shop.kind === 'Jasa' ? 'layanan' : 'menu') +
+                '.'
             }
           />
         </div>
       )}
+      {shop.extra?.map(({ name, phone }) => (
+        <div className="spread wrap" key={phone}>
+          <b>{name}</b>
+          <Chat phone={phone} text={shop.greeting || 'Halo ' + shop.name} />
+        </div>
+      ))}
     </section>
   )
 }

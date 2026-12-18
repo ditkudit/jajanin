@@ -42,7 +42,7 @@ export const fulfillmentLabel = (shop, delivery) =>
       ? 'Diantar'
       : 'Ambil sendiri'
 
-function getPosition() {
+export function getPosition() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation)
       return reject(

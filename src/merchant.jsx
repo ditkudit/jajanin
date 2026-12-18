@@ -11,9 +11,11 @@ import {
 } from './checkout'
 import { ShopFields, EditShop, Verify, ThreadButton, Conversation } from './market'
 import { Reports, ReceiptButton, Receipt } from './reports'
+import { ProPage, resizePhoto } from './pro'
 import React, { useState, useEffect } from 'react'
 import {
   Banknote,
+  Crown,
   Plus,
   ChartColumn,
   LockKeyhole,
@@ -43,17 +45,19 @@ import {
   ItemImg,
   Wordmark,
 } from './common'
-import { extract, price, total, calculate, categories, services } from './domain'
+import { extract, price, total, calculate, categories, services, proTerms } from './domain'
 
 export function Access({ data, done }) {
   const demo = data.shops.filter((s) => s.example)
-  const [mode, setMode] = useState('login')
+  const referral = new URLSearchParams(location.search).get('ref') || ''
+  const [mode, setMode] = useState(referral ? 'register' : 'login')
   const { run, busy, error } = useAction()
   function submit(e) {
     e.preventDefault()
     const values = Object.fromEntries(new FormData(e.currentTarget))
     run(async () => {
       await api('access', { mode, ...values })
+      if (referral) history.replaceState(null, '', location.pathname)
       await done()
     })
   }
@@ -91,6 +95,12 @@ export function Access({ data, done }) {
         ) : (
           <>
             {mode === 'register' && <ShopFields />}
+            {mode === 'register' && (
+              <label>
+                Kode undangan (opsional)
+                <input name="referral" maxLength={12} defaultValue={referral} autoComplete="off" />
+              </label>
+            )}
             <label>
               Nama pengguna
               <input
@@ -182,6 +192,8 @@ export function Merchant({ data, go, refresh, notify, section }) {
       go('/mitra')
     })
   if (!dash) return error || <p className="top">Memuat lapak…</p>
+  const pro = dash.pro.active
+  const full = !pro && products.length >= proTerms.freeItems
   const chats = dash.orders.filter((o) => o.online).sort((a, b) => b.unread - a.unread)
   const unread = chats.reduce((n, o) => n + o.unread, 0) + dash.inbox.length
   const open = dash.orders.filter((o) => ['Baru', 'Diproses'].includes(o.status))
@@ -199,6 +211,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
             ['Chat masuk', MessageCircle, '/mitra/chat', 'Chat'],
             [catalog, BookOpen, '/mitra/katalog'],
             ['Kalkulator HPP', Calculator, '/mitra/hpp', 'HPP'],
+            ...(!shop.example ? [['Jajanin Pro', Crown, '/mitra/pro', 'Pro']] : []),
           ].map(([name, Icon, path, short]) => (
             <a
               href={path}
@@ -307,6 +320,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
         {error}
         {tab === 'Laporan' && (
           <Reports
+            pro={pro && !shop.example}
             products={products}
             shop={shop}
             orders={dash.orders}
@@ -482,18 +496,30 @@ export function Merchant({ data, go, refresh, notify, section }) {
                 <h3>{catalog} lapak</h3>
                 <p>Diurutkan dari pesanan selesai selama 7 hari.</p>
               </div>
-              {!shop.example && (
-                <button className="primary" onClick={() => show({ type: 'product' })}>
-                  <Plus />
-                  Tambah {service ? 'layanan' : 'menu'}
-                </button>
-              )}
+              {!shop.example &&
+                (full ? (
+                  <button className="secondary" onClick={() => go('/mitra/pro')}>
+                    <Crown />
+                    Tambah dengan Pro
+                  </button>
+                ) : (
+                  <button className="primary" onClick={() => show({ type: 'product' })}>
+                    <Plus />
+                    Tambah {service ? 'layanan' : 'menu'}
+                  </button>
+                ))}
             </div>
             {shop.example ? (
               <p className="notice">
                 Katalog contoh tetap. Keluar dari demo dan daftar lapak untuk membuat katalog sendiri.
               </p>
             ) : null}
+            {!pro && (
+              <p className="fine">
+                Paket Gratis · {products.length} dari {proTerms.freeItems} item.{' '}
+                {full && 'Item yang sudah ada tetap dapat diedit dan dijual.'}
+              </p>
+            )}
             {products.map((p, i) => (
               <article key={p.id} className="row menuLine wrap">
                 <b>#{i + 1}</b>
@@ -527,7 +553,15 @@ export function Merchant({ data, go, refresh, notify, section }) {
             ))}
           </>
         )}
-        {tab === 'Kalkulator HPP' && <CalculatorTab recipes={dash.recipes} after={after} />}
+        {tab === 'Kalkulator HPP' && (
+          <CalculatorTab recipes={dash.recipes} {...{ after, products, go, pro }} />
+        )}
+        {tab === 'Jajanin Pro' &&
+          (shop.example ? (
+            <p className="notice">Daftarkan lapak sendiri untuk mencoba Jajanin Pro.</p>
+          ) : (
+            <ProPage {...{ shop, after, notify, go }} ends={pro ? dash.pro.ends : 0} />
+          ))}
         {modal?.type === 'thread' && (
           <Conversation
             channel={channel}
@@ -547,7 +581,9 @@ export function Merchant({ data, go, refresh, notify, section }) {
         {modal?.type === 'record' && (
           <Record {...{ close, after }} shop={shop.id} products={active} message={modal.message} />
         )}
-        {modal?.type === 'product' && <Product {...{ close, after, service }} product={modal.product} />}
+        {modal?.type === 'product' && (
+          <Product {...{ close, after, service, pro }} product={modal.product} />
+        )}
         {modal?.type === 'cancel' && (
           <Modal title="Batalkan pesanan?" close={close}>
             <div className="stack">
@@ -726,10 +762,48 @@ const newRecipe = () => ({
   portions: 1,
   margin: 30,
 })
-function CalculatorTab({ recipes, after }) {
+function CalculatorTab({ recipes, after, products, pro, go }) {
   const [form, set] = useState(newRecipe)
   const { busy, run, error } = useAction()
   const result = calculate(form)
+  if (!pro)
+    return (
+      <section className="panel stack proReadOnly">
+        <h3>Hitungan HPP tersimpan</h3>
+        <p>
+          Riwayat modal tetap bisa dibaca. Aktifkan Pro untuk menghitung harga baru dan menghubungkan HPP
+          ke laporan laba.
+        </p>
+        {recipes.map((r) => (
+          <details key={r.id}>
+            <summary>
+              {r.name} · {price(calculate(r).hpp)} per porsi
+            </summary>
+            {r.ingredients.map((i, j) => (
+              <p key={j}>
+                {i.label} · {price(i.cost)}
+              </p>
+            ))}
+            <p>
+              Kemasan {price(r.packaging)} · Operasional {price(r.operations)} · {r.portions} porsi
+            </p>
+            <p>
+              Margin {r.margin}% · Saran harga {price(calculate(r).suggested)}
+            </p>
+          </details>
+        ))}
+        <button className="primary" onClick={() => go('/mitra/pro')}>
+          <Crown />
+          Lihat Jajanin Pro
+        </button>
+      </section>
+    )
+  const stored = new Map(
+    recipes
+      .slice()
+      .reverse()
+      .flatMap((r) => r.ingredients.map((i) => [i.label, i.cost])),
+  )
   const number = (prop, label, min = 0, max = 1e9) => (
     <label>
       {label}
@@ -776,6 +850,61 @@ function CalculatorTab({ recipes, after }) {
         </div>
         <p>Masukkan total biaya untuk sekali produksi dalam rupiah.</p>
         <label>
+          Hubungkan ke katalog (opsional)
+          <select
+            value={form.product || ''}
+            onChange={(e) => {
+              const product = e.target.value
+              set({
+                ...form,
+                product,
+                name: form.name || products.find((p) => p.id === product)?.name || '',
+              })
+            }}
+          >
+            <option value="">Simulasi saja</option>
+            {products.map((p) => (
+              <option
+                key={p.id}
+                value={p.id}
+                disabled={recipes.some((r) => r.id !== form.id && r.product === p.id)}
+              >
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="fine">
+          Laba dihitung dari HPP saat pesanan selesai. Edit hitungan tersimpan untuk item yang sudah
+          terhubung.
+        </p>
+        {!!recipes.length && (
+          <label>
+            Salin bahan, kemasan, dan operasional
+            <select
+              value=""
+              onChange={(e) => {
+                const r = recipes.find((v) => v.id === e.target.value)
+                if (r)
+                  set({
+                    ...form,
+                    ingredients: r.ingredients,
+                    operations: r.operations,
+                    packaging: r.packaging,
+                    portions: r.portions,
+                  })
+              }}
+            >
+              <option value="">Pilih hitungan tersimpan</option>
+              {recipes.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>
           Nama menu
           <input
             required
@@ -786,6 +915,13 @@ function CalculatorTab({ recipes, after }) {
           />
         </label>
         <b>Bahan baku</b>
+        <datalist id="storedCosts">
+          {Array.from(stored, ([label, cost]) => (
+            <option key={label} value={label}>
+              {price(cost)}
+            </option>
+          ))}
+        </datalist>
         {form.ingredients.map((r, i) => (
           <div className="row" key={i}>
             <input
@@ -794,7 +930,10 @@ function CalculatorTab({ recipes, after }) {
               required
               placeholder="Nama bahan"
               maxLength={80}
-              onChange={(e) => change(i, { label: e.target.value })}
+              list="storedCosts"
+              onChange={(e) =>
+                change(i, { label: e.target.value, cost: stored.get(e.target.value) ?? r.cost })
+              }
             />
             <input
               type="number"
@@ -872,41 +1011,24 @@ function CalculatorTab({ recipes, after }) {
   )
 }
 
-function Product({ product, close, after, service }) {
+function Product({ product, close, after, service, pro }) {
   const item = service ? 'layanan' : 'menu'
   const { busy, run, error } = useAction()
   const [photo, setPhoto] = useState(product?.photo || '')
+  const [gallery, setGallery] = useState(product?.gallery || [])
   function choose(e) {
     const file = e.target.files[0]
     if (!file) return
-    run(async () => {
-      if (file.size > 10000000) throw Error('Ukuran maksimum foto 10 MB.')
-      const image = await createImageBitmap(file)
-      try {
-        const canvas = document.createElement('canvas')
-        const scale = Math.min(1, 920 / Math.max(image.width, image.height))
-        canvas.width = image.width * scale
-        canvas.height = image.height * scale
-        if (Math.min(canvas.width, canvas.height) < 32) throw Error('Foto terlalu kecil.')
-        const ctx = canvas.getContext('2d', { alpha: false })
-        ctx.fillStyle = 'white'
-        ctx.fillRect(0, 0, canvas.width, canvas.height)
-        ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-        const photo = canvas.toDataURL('image/webp', 0.8)
-        if (!photo.startsWith('data:image/webp;') || photo.length >= 900000)
-          throw Error('Foto terlalu besar atau browser belum mendukung WebP.')
-        setPhoto(photo)
-      } finally {
-        image.close()
-      }
-    })
+    run(async () => setPhoto(await resizePhoto(file)))
   }
   const submit = (e) => {
     e.preventDefault()
     const values = Object.fromEntries(new FormData(e.currentTarget))
     run(async () => {
+      const { bundle, video, ...fields } = values
       await api('product', {
-        ...values,
+        ...fields,
+        details: pro ? { bundle, video: video.split(/[?#]/)[0], gallery } : undefined,
         id: product?.id,
         price: Number(values.price),
         photo: photo === product?.photo ? undefined : photo,
@@ -987,6 +1109,64 @@ function Product({ product, close, after, service }) {
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={choose} />
         </label>
         {photo && <img className="preview" alt="Pratinjau menu" src={photo} />}
+        {pro && (
+          <div className="proExtras">
+            <b>Jajanin Pro · Opsional</b>
+            <label>
+              Isi paket
+              <textarea
+                name="bundle"
+                defaultValue={product?.bundle}
+                maxLength={260}
+                placeholder="Harga di atas sudah termasuk…"
+              />
+            </label>
+            <label>
+              Tautan Reels atau TikTok
+              <input
+                name="video"
+                type="url"
+                defaultValue={product?.video}
+                maxLength={500}
+                placeholder="https://www.instagram.com/reel/…"
+              />
+            </label>
+            <label>
+              Foto tambahan ({gallery.length}/3)
+              <input
+                type="file"
+                multiple
+                disabled={busy || gallery.length >= 3}
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files)
+                  e.target.value = ''
+                  run(async () => {
+                    if (files.length + gallery.length > 3) throw Error('Maksimal tiga foto tambahan.')
+                    const photos = [...gallery]
+                    for (const f of files) photos.push(await resizePhoto(f, 480, 180000))
+                    setGallery(photos)
+                  })
+                }}
+              />
+            </label>
+            {!!gallery.length && (
+              <div className="row wrap">
+                {gallery.map((url, i) => (
+                  <button
+                    type="button"
+                    key={i}
+                    disabled={busy}
+                    onClick={() => setGallery(gallery.filter((_, j) => i !== j))}
+                  >
+                    <img src={url} alt={'Foto ' + (i + 1)} />
+                    Hapus
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {error}
         <button className="primary" disabled={busy}>
           Simpan {item}

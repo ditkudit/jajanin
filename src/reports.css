@@ -237,7 +237,61 @@
     padding: 15px;
   }
 }
+.insightPanel {
+  margin: 0 0 18px;
+}
+.insightPanel > .spread {
+  gap: 12px;
+}
+.insights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+  margin: 18px 0;
+  font-size: 14px;
+}
+.insights strong {
+  display: block;
+  margin: 5px 0;
+  color: #155a44;
+  font-size: 17px;
+}
+.insights small {
+  display: block;
+  color: var(--muted);
+}
+.receiptLogo {
+  display: block;
+  margin: 0 auto 12px;
+  max-width: 120px;
+  max-height: 75px;
+}
+@media (max-width: 700px) {
+  .insights {
+    grid-template-columns: 1fr;
+  }
+}
 @media print {
+  .printSlip.printReport {
+    width: 100%;
+    padding: 0;
+  }
+  .printReport table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 6mm;
+    font: 8pt/1.4 sans-serif;
+  }
+  .printReport tr {
+    break-inside: avoid;
+  }
+  .printReport td,
+  .printReport th {
+    padding: 1mm;
+    border-bottom: 1px solid #ddd;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
   html:has(.printSlip),
   body:has(.printSlip) {
     background: white;

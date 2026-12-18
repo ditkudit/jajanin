@@ -11,7 +11,9 @@ export const pages = {
   '/mitra/chat': { page: 'Jajanin Mitra', tab: 'Chat masuk' },
   '/mitra/katalog': { page: 'Jajanin Mitra', tab: 'Katalog' },
   '/mitra/hpp': { page: 'Jajanin Mitra', tab: 'Kalkulator HPP' },
+  '/mitra/pro': { page: 'Jajanin Mitra', tab: 'Jajanin Pro' },
 }
+export const proTerms = { trial: 14, monthly: 19000, yearly: 150000, freeItems: 15 }
 
 export function pagePath(pathname) {
   const path = pathname.replace(/^\/lapak(?=\/|$)/, '/mitra').replace(/\/$/, '') || '/'

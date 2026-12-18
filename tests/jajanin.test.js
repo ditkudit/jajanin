@@ -11,6 +11,7 @@ import { notify } from '../server/notifications.js'
 import { ingest } from '../server/webhook.js'
 import { calculate, extract } from '../src/domain.js'
 import { testApp } from './database.mjs'
+import { salesInsights, shopZone } from '../src/sales.js'
 
 const menu = [
   { id: 'a', name: 'Mie Ayam Bakso', aliases: ['mie ayam'] },
@@ -196,6 +197,141 @@ async function checkoutFixture(t) {
     },
   }
 }
+test('Ulasan publik anonim hanya sekali per pesanan selesai milik pembeli', async (t) => {
+  const { seller, buyer, other, shop, request } = await checkoutFixture(t)
+  const { id } = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })
+  const review = { order: id, stars: 4, body: 'Teh segar' }
+  await other('reviews', review, 401)
+  await seller('reviews', review, 401)
+  await buyer('reviews', review, 403)
+  const { code } = (await buyer('state')).orders[0]
+  await seller('status', { id, status: 'Diproses', code })
+  await seller('status', { id, status: 'Selesai', received: true })
+  await buyer('reviews', { ...review, body: 'WA 0812 1111 9999' }, 400)
+  await buyer('reviews', { ...review, stars: 6 }, 400)
+  await buyer('reviews', { ...review, stars: 1.5 }, 400)
+  assert.deepEqual(
+    (await Promise.all([buyer('reviews', review, null), buyer('reviews', review, null)])).sort(),
+    [200, 409],
+  )
+  const listing = await other('reviews?shop=' + shop)
+  assert.deepEqual(listing.counts, [0, 0, 0, 1, 0])
+  assert.deepEqual(listing.rows, [{ stars: 4, body: 'Teh segar', created: listing.rows[0].created }])
+  assert.equal((await other('state')).shops[0].rating, 4)
+  assert.equal((await seller('mitra')).owner.reviewCount, 1)
+  assert.equal((await buyer('state')).orders[0].stars, 4)
+  await other('buyer', { mode: 'register', name: 'Budi', phone: '081266665555', password: 'pass123456' })
+  await other('reviews', review, 403)
+  const next = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })
+  await seller('status', { id: next.id, status: 'Batal' })
+  await buyer('reviews', { ...review, order: next.id }, 403)
+  const manual = await seller('record', {
+    name: 'Citra',
+    channel: 'Langsung',
+    requestId: 'manual',
+    items: request.items,
+  })
+  await seller('status', { id: manual.id, status: 'Diproses' })
+  await seller('status', { id: manual.id, status: 'Selesai' })
+  await buyer('reviews', { ...review, order: manual.id }, 403)
+})
+
+test('Pro sekali klik, batas katalog dan histori biaya tidak berubah saat trial habis', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { seller, buyer, other, shop, request } = await checkoutFixture(t)
+  await buyer('pro/trial', {}, 403)
+  await other('pro/plan', undefined, 403)
+  const free = await seller('pro/plan')
+  assert.equal(free.active, false)
+  assert.equal(free.trial, null)
+  await seller('recipe', recipe, 403)
+  await seller('pro/custom', {}, 403)
+  const item = request.items[0].id
+  const image = 'data:image/webp;base64,' + readFileSync('public/food/34.webp').toString('base64')
+  const details = { bundle: 'Dua gelas', video: 'https://www.instagram.com/reel/tes/', gallery: [image] }
+  await seller('product', { ...prod, id: item, details }, 403)
+  for (let i = 1; i < 15; i++) await seller('product', { ...prod, name: 'Menu ' + i })
+  await seller('product', { ...prod, name: 'Menu 15' }, 403)
+  assert.deepEqual(
+    (await Promise.all([seller('pro/trial', {}, null), seller('pro/trial', {}, null)])).sort(),
+    [200, 409],
+  )
+  const trial = await seller('pro/plan')
+  assert.equal(trial.ends, now + 14 * 86400000)
+  assert.equal(trial.verified, false)
+  assert.equal(trial.confirmed, false)
+  await seller('product', { ...prod, name: 'Menu 15' })
+  await seller(
+    'product',
+    { ...prod, id: item, details: { ...details, video: 'https://example.org/reel/a' } },
+    400,
+  )
+  await seller('product', { ...prod, id: item, details })
+  await seller('pro/custom', {
+    promo: 'Promo Jumat',
+    greeting: 'Halo',
+    logo: image,
+    approved: 1,
+    extra: [{ name: 'CS', phone: '081222222222' }],
+  })
+  const state = await other('state')
+  const p = state.products.find((p) => p.id === item)
+  assert.equal(p.bundle, details.bundle)
+  assert.equal(state.shops[0].promo, 'Promo Jumat')
+  assert.equal(state.shops[0].verified, false)
+  assert.ok(!JSON.stringify(state).includes(trial.code))
+  await other(p.gallery[0].slice(5))
+  await seller('recipe', { ...recipe, product: item })
+  await seller('recipe', { ...recipe, product: item }, 409)
+  const { id } = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })
+  const { code } = (await buyer('state')).orders[0]
+  await seller('status', { id, status: 'Diproses', code })
+  await seller('status', { id, status: 'Selesai', received: true })
+  const r = (await seller('dashboard')).recipes[0]
+  await seller('recipe', { ...r, operations: 10000 })
+  const dash = await seller('dashboard')
+  assert.equal(JSON.parse(dash.orders[0].costs)[item], 4000)
+  assert.equal(salesInsights(dash.orders, shopZone('Bali')).profit, 2000)
+  assert.equal((await buyer('state')).orders[0].costs, undefined)
+  now = trial.ends
+  assert.equal((await seller('pro/plan')).active, false)
+  await seller('pro/trial', {}, 409)
+  await seller('product', { ...prod, name: 'Menu 16' }, 403)
+  await seller('product', { ...prod, id: item, price: 7000 })
+  await seller('recipe', recipe, 403)
+  assert.equal((await seller('dashboard')).recipes.length, 1)
+  assert.equal((await seller('dashboard')).orders[0].costs, undefined)
+  assert.equal((await other('state')).shops[0].promo, undefined)
+  assert.equal((await other('state')).products.length, 16)
+  await other(p.gallery[0].slice(5), undefined, 404)
+  assert.ok((await buyer('receipt?id=' + id)).shop.logo.startsWith('data:image/webp;base64,'))
+})
+
+test('Kode referral saat daftar mengikat dua lapak tanpa membuka data privat', async (t) => {
+  const client = await setup(t, { DEMO: '0' })
+  const seller = client(),
+    other = client()
+  const device = { cookie: 'jajan_device=' + 'b'.repeat(64) }
+  await seller('access', credentials, 200, device)
+  const { code } = await seller('pro/plan')
+  const next = { ...credentials, username: 'undangan', referral: code }
+  await other('access', next, 400)
+  next.phone = '081255551111'
+  await other('access', next, 400, device)
+  await other('access', { ...next, referral: 'BAD' }, 400)
+  await other('access', next)
+  const { progress } = await other('pro/plan')
+  assert.equal(progress.confirmed, false)
+  assert.equal(progress.activity, false)
+  assert.equal(progress.location, false)
+  const { invites, valid } = await seller('pro/plan')
+  assert.equal(valid, 0)
+  assert.equal(invites.length, 1)
+  assert.equal(invites[0].awarded, null)
+  assert.equal(invites[0].phone, undefined)
+})
+
 test('Riwayat menyimpan 50 notifikasi terbaru tanpa menghapus milik penerima lain', async (t) => {
   const store = openSQLite(':memory:')
   t.after(() => store.close())
@@ -817,6 +953,7 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   await buyer('buyer', { ...account, mode: 'login' })
   assert.equal((await buyer('state')).products[0].sold, 0)
   assert.equal((await seller('dashboard')).orders[0].id, id)
+  await seller('pro/trial', {})
   await seller('recipe', recipe)
   await buyer('dashboard', undefined, 401)
   await other('access', { ...credentials, username: 'yuli' })
@@ -883,11 +1020,13 @@ test('Satu peran per sesi termasuk demo, tanpa akses silang riwayat dan struk', 
   }
   await call('buy', { ...payload, requestId: undefined }, 400)
   const simulated = await call('buy', payload)
+  await call('reviews', { order: simulated.id, stars: 5 }, 403)
   assert.deepEqual(await call('buy', payload), { ...simulated, replayed: true })
   const receipt = 'receipt?id=' + simulated.id
   assert.equal((await call(receipt)).shop.example, 1)
   await call('buyer', { mode: 'logout' })
   await call('access', demo)
+  await call('pro/trial', {}, 403)
   await call('notifications', undefined, 401)
   const portal = await call('mitra')
   assert.equal(portal.owner.id, demo.id)

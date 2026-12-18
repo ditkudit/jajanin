@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Minus, Plus, X, Store, ShoppingBag, Check, MessageCircle } from 'lucide-react'
 import { price, total } from './domain'
+import { Media } from './showcase'
 
 export function Wordmark({ compact = false }) {
   return (
@@ -190,6 +191,7 @@ export function Quantities({ products, qty, setQty, editable }) {
             <b>{p.name}</b>
             {p.description && <p className="detail">{p.description}</p>}
             {p.duration && <span className="muted">{p.duration}</span>}
+            {!editable && <Media item={p} />}
             <p>
               {price(p.price)}
               {p.unit && ' / ' + p.unit}

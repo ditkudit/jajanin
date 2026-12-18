@@ -10,7 +10,7 @@ import {
   ListOrdered,
   Table2,
 } from 'lucide-react'
-import { Modal, api } from './common'
+import { Modal, api, useAction } from './common'
 import { SalesChart, BestItems } from './sales-chart'
 import { price, total } from './domain'
 import {
@@ -23,6 +23,7 @@ import {
   itemSales,
   summary,
   salesCsv,
+  salesInsights,
   receiptNumber,
 } from './sales'
 
@@ -79,6 +80,158 @@ function ExportOptions({ shop, rows, period, type, selected, close }) {
 
 const pageSize = 20
 
+function Insights({ rows, zone, units, shop, period, selected }) {
+  const { peak, loyal, covered, revenue, cost, profit } = salesInsights(rows, zone)
+  const { busy, run, error } = useAction()
+  const [printing, setPrinting] = useState(false)
+  useEffect(() => {
+    if (printing) {
+      window.print()
+      setPrinting(false)
+    }
+  }, [printing])
+  const heading = [
+    'Waktu selesai (' + zone.label + ')',
+    'No. struk',
+    'Sumber',
+    'Item',
+    'Jumlah',
+    'Harga (Rp)',
+    'Subtotal (Rp)',
+    'HPP total (Rp)',
+    'Laba (Rp)',
+  ]
+  const lines = () =>
+    rows.flatMap((o) => {
+      const stamp = localStamp(o.finished, zone).slice(0, 19).replace('T', ' ')
+      const costs = JSON.parse(o.costs || '{}')
+      return o.items.map((i) => {
+        const amount = i.qty * i.price
+        const hpp = Object.hasOwn(costs, i.id) ? costs[i.id] * i.qty : null
+        return [
+          stamp,
+          receiptNumber(o.id),
+          o.channel,
+          i.name,
+          i.qty,
+          i.price,
+          amount,
+          hpp,
+          hpp === null ? null : amount - hpp,
+        ]
+      })
+    })
+  async function download() {
+    const { default: writeExcelFile } = await import('write-excel-file/universal-single-thread')
+    const data = [
+      heading.map((value) => ({ value, fontWeight: 'bold' })),
+      ...lines().map((row) =>
+        row.map((value) =>
+          value === null ? null : { value, type: typeof value === 'number' ? Number : String },
+        ),
+      ),
+    ]
+    const blob = await writeExcelFile(data, {
+      columns: [25, 22, 18, 38, 12, 18, 18, 20, 18].map((width) => ({ width })),
+    }).toBlob()
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download =
+      'Jajanin-' +
+      period.type +
+      '-' +
+      period.first +
+      (selected ? '-' + selected.id.slice(0, 8) : '') +
+      '.xlsx'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+  }
+  return (
+    <section className="panel insightPanel">
+      <div className="spread wrap">
+        <h3>Analisis penjualan</h3>
+        <div className="row">
+          <button className="secondary small" disabled={busy} onClick={() => run(download)}>
+            <Download />
+            Excel
+          </button>
+          <button className="secondary small" onClick={() => setPrinting(true)}>
+            <Printer />
+            Cetak / PDF
+          </button>
+        </div>
+      </div>
+      {error}
+      <div className="insights">
+        <div>
+          <p>Estimasi laba kotor</p>
+          <strong>{covered ? price(profit) : 'HPP belum tersedia'}</strong>
+          <small>
+            {covered
+              ? price(revenue) + ' omzet dikurangi ' + price(cost) + ' biaya.'
+              : 'Hubungkan item di Kalkulator HPP sebelum menyelesaikan pesanan.'}
+          </small>
+        </div>
+        <div>
+          <p>Jam teramai</p>
+          <strong>
+            {peak[0]}.00 – {peak[0]}.59 {zone.label}
+          </strong>
+          <small>{peak[1]} pesanan masuk</small>
+        </div>
+        <div>
+          <p>Pembeli berulang</p>
+          {loyal.length ? (
+            loyal.map((b, i) => (
+              <div key={i}>
+                {b.name} · {b.orders}×
+              </div>
+            ))
+          ) : (
+            <small>Belum ada pembeli online yang kembali pada periode ini.</small>
+          )}
+        </div>
+      </div>
+      <p className="fine">
+        HPP tersedia untuk {covered} dari {units} item terjual. Item tanpa HPP saat transaksi selesai
+        tidak masuk hitungan laba.
+      </p>
+      {printing &&
+        createPortal(
+          <article className="printSlip printReport">
+            <h1>{shop.name}</h1>
+            <h2>
+              {period.label} · {selected?.name || 'Semua item'}
+            </h2>
+            <p>
+              {rows.length} transaksi · Omzet {price(summary(rows).omzet)} · Estimasi laba{' '}
+              {covered ? price(profit) : '—'} ({covered}/{units} item dengan HPP)
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  {heading.map((h) => (
+                    <th key={h}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {lines().map((row, i) => (
+                  <tr key={i}>
+                    {row.map((v, j) => (
+                      <td key={j}>{v?.toLocaleString('id-ID') ?? '—'}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </article>,
+          document.body,
+        )}
+    </section>
+  )
+}
+
 // Local preview for demo shops. Use the same sample for each date across all four periods.
 function sampleSales(products, period) {
   const rows = []
@@ -100,7 +253,7 @@ function sampleSales(products, period) {
   return rows
 }
 
-export function Reports({ shop, orders, products, open }) {
+export function Reports({ shop, orders, products, open, pro }) {
   const zone = shopZone(shop.province)
   const now = Date.now()
   const today = localStamp(now, zone).slice(0, 10)
@@ -261,6 +414,7 @@ export function Reports({ shop, orders, products, open }) {
           </button>
         )}
       </div>
+      {pro && !!rows.length && <Insights {...{ rows, zone, units, shop, period, selected }} />}
       <div className="analytics">
         <SalesChart {...{ rows, period, item, chooseItem }} products={ranking} />
         <BestItems products={ranking} chooseItem={chooseItem} selected={item} />
@@ -333,6 +487,7 @@ function Slip({ order }) {
   return (
     <article className="slip">
       {!!shop.example && <div className="demoMark">SIMULASI · TIDAK BERLAKU UNTUK KLAIM</div>}
+      {shop.logo && <img className="receiptLogo" alt="Logo lapak" src={shop.logo} />}
       <h2>{shop.name}</h2>
       <p>{[shop.address, shop.area, shop.city, shop.province].filter(Boolean).join(', ')}</p>
       {shop.phone && <p>WhatsApp +{shop.phone}</p>}
@@ -397,6 +552,27 @@ export function Receipt({ id, close }) {
       ) : (
         <div className="stack">
           <Slip order={order} />
+          {order.shop.pro && (
+            <a
+              className="secondary"
+              target="_blank"
+              rel="noreferrer"
+              href={
+                'https://wa.me/?text=' +
+                encodeURIComponent(
+                  [
+                    order.shop.name + ' · ' + receiptNumber(order.id),
+                    dateLabel(localStamp(order.finished, shopZone(order.shop.province))),
+                    ...order.items.map((i) => i.qty + ' × ' + i.name + ' · ' + price(i.qty * i.price)),
+                    'Total ' + price(total(order.items)),
+                    'Selesai · Jajanin',
+                  ].join('\n'),
+                )
+              }
+            >
+              Bagikan struk via WhatsApp
+            </a>
+          )}
           <button className="primary" onClick={() => window.print()}>
             <Printer />
             Cetak atau simpan PDF

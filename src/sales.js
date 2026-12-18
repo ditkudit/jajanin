@@ -118,6 +118,39 @@ export function salesSeries(orders, { first, start, end, type }) {
 }
 
 const count = (o) => o.items.reduce((n, i) => n + i.qty, 0)
+export function salesInsights(rows, zone) {
+  const hours = new Map(),
+    buyers = new Map()
+  let covered = 0,
+    revenue = 0,
+    cost = 0
+  for (const row of rows) {
+    const hour = localStamp(row.created, zone).slice(11, 13)
+    hours.set(hour, (hours.get(hour) || 0) + 1)
+    if (row.online && row.phone) {
+      const previous = buyers.get(row.phone)
+      buyers.set(row.phone, { name: previous?.name || row.name, orders: (previous?.orders || 0) + 1 })
+    }
+    const costs = JSON.parse(row.costs || '{}')
+    for (const item of row.items) {
+      if (!Object.hasOwn(costs, item.id)) continue
+      revenue += item.price * item.qty
+      covered += item.qty
+      cost += costs[item.id] * item.qty
+    }
+  }
+  return {
+    covered,
+    revenue,
+    cost,
+    profit: revenue - cost,
+    peak: Array.from(hours).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0],
+    loyal: Array.from(buyers.values())
+      .filter((r) => r.orders >= 2)
+      .sort((a, b) => b.orders - a.orders)
+      .slice(0, 3),
+  }
+}
 export function summary(orders) {
   const omzet = orders.reduce((n, o) => n + total(o.items), 0)
   return {

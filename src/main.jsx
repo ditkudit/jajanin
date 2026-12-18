@@ -1,7 +1,16 @@
 import { useChatEvents } from './chat'
 import { useOrderSubmit } from './submit'
 import { NotificationBell } from './notifications'
-import { Checkout, CheckoutDetails, PaymentDialog, canCancel, fulfillmentLabel } from './checkout'
+import { Rating, ReviewForm, StoreReviews } from './reviews'
+import { Featured, distanceTo } from './showcase'
+import {
+  Checkout,
+  CheckoutDetails,
+  PaymentDialog,
+  canCancel,
+  fulfillmentLabel,
+  getPosition,
+} from './checkout'
 import {
   Account,
   BuyerForm,
@@ -73,7 +82,7 @@ import '@fontsource-variable/plus-jakarta-sans'
 import './style.css'
 import './reports.css'
 
-const defaults = { sort: 'sold', area: '', budget: '' }
+const defaults = { sort: 'auto', area: '', budget: '' }
 const nav = [
   ['Jelajah', Compass],
   ['Favorit', Heart, '/favorit'],
@@ -103,6 +112,25 @@ function App() {
   const [cat, setCat] = useState('')
   const [term, setTerm] = useState('')
   const [filters, setFilters] = useState(defaults)
+  const [position, setPosition] = useState(null)
+  const searching = !!term.trim() || !!cat
+  const locationAction = useAction()
+  useEffect(() => {
+    // A search can reuse a previously granted permission. Ask for new access only on a click.
+    if (!searching || filters.sort !== 'auto' || position || !navigator.permissions) return
+    let current = true
+    navigator.permissions
+      .query({ name: 'geolocation' })
+      .then(async (permission) => {
+        if (permission.state !== 'granted' || !current) return
+        const fix = await getPosition()
+        if (current) setPosition(fix)
+      })
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [searching, filters.sort, position])
   const [all, setAll] = useState(false)
   const [modal, show] = useState(null)
   const [cart, setCart] = useState(null)
@@ -126,6 +154,18 @@ function App() {
     setFailed(false)
   })
   const channel = useChatEvents(data?.buyer?.id, refresh, modal)
+  useEffect(() => {
+    if (!data) return
+    const link = new URL(location.href)
+    const id = link.searchParams.get('lapak')
+    if (!id) return
+    link.searchParams.delete('lapak')
+    history.replaceState(history.state, '', link)
+    const shop = getShop(data, id)
+    if (!shop) return notify('Lapak belum tersedia.')
+    setCity(shop.city)
+    show({ type: 'order', shop, qty: {} })
+  }, [data])
   useEffect(() => {
     refresh().catch(() => setFailed(true))
     return watchSession()
@@ -199,6 +239,13 @@ function App() {
   })
   if (filters.sort === 'low' && !favPage) matches.sort((a, b) => a.price - b.price)
   if (filters.sort === 'high' && !favPage) matches.sort((a, b) => b.price - a.price)
+  const nearby =
+    position && !favPage && (filters.sort === 'near' || (filters.sort === 'auto' && searching))
+  if (nearby)
+    matches.sort(
+      (a, b) =>
+        distanceTo(getShop(data, a.shop), position) - distanceTo(getShop(data, b.shop), position),
+    )
   const localShops = local
     .map((shop) => ({ shop, items: storeItems(data, shop) }))
     .filter((l) => l.items.length)
@@ -340,6 +387,7 @@ function App() {
                 </button>
               ))}
             </div>
+            {!filtered && <Featured shops={localShops} open={open} position={position} />}
             <section className="filters">
               <div className="scroll">
                 {['', ...(service ? services : categories)].map((c, i) => (
@@ -418,6 +466,20 @@ function App() {
                 Urutan berdasarkan jumlah terpesan dari pesanan selesai selama 7 hari terakhir.
               </p>
             )}
+            {explore && searching && filters.sort === 'auto' && !position && !!visible.length && (
+              <div className="searchDistance">
+                <button
+                  className="link"
+                  disabled={locationAction.busy}
+                  onClick={() => locationAction.run(async () => setPosition(await getPosition()))}
+                >
+                  <MapPin size={16} />
+                  {locationAction.busy ? 'Mencari lokasi…' : 'Urutkan dari lokasi saya'}
+                </button>
+                {locationAction.error}
+              </div>
+            )}
+            {nearby && <p className="hint">Diurutkan dari lokasi terdekat di {current}.</p>}
             {visible.length ? (
               <ProductGrid>
                 {visible.map((p, i) => {
@@ -431,11 +493,14 @@ function App() {
                         aria-label={'Pesan ' + p.name}
                       >
                         <ItemImg p={p} />
-                        {!favPage && filters.sort === 'sold' && p.sold > 0 && (
-                          <span className="rank" key={i}>
-                            <TrendingUp size={16} />#{i + 1}
-                          </span>
-                        )}
+                        {!favPage &&
+                          !nearby &&
+                          ['auto', 'sold'].includes(filters.sort) &&
+                          p.sold > 0 && (
+                            <span className="rank" key={i}>
+                              <TrendingUp size={16} />#{i + 1}
+                            </span>
+                          )}
                       </button>
                       <button
                         className={'heart ' + (fav ? 'liked' : '')}
@@ -464,6 +529,17 @@ function App() {
                             {shop.name} <i>·</i> {favPage ? shop.city : shop.area}
                           </span>
                         </button>
+                        <div className="row wrap">
+                          <Rating shop={shop} />
+                          {nearby && Number.isFinite(distanceTo(shop, position)) && (
+                            <small>
+                              {distanceTo(shop, position).toLocaleString('id-ID', {
+                                maximumFractionDigits: 1,
+                              })}{' '}
+                              km
+                            </small>
+                          )}
+                        </div>
                         {p.unit && (
                           <span className="unitLine">
                             per {p.unit}
@@ -534,6 +610,7 @@ function App() {
                   <ItemImg p={items[0]} />
                   <div className="grow">
                     <strong>{shop.name}</strong>
+                    <Rating shop={shop} />
                     <p>
                       {shop.area} · {items.reduce((a, b) => a + b.sold, 0)} dipesan
                     </p>
@@ -591,6 +668,21 @@ function App() {
                         {o.status === 'Selesai' && (
                           <ReceiptButton open={() => show({ type: 'receipt', id: o.id })} />
                         )}
+                        {o.status === 'Selesai' &&
+                          data.buyer &&
+                          shop &&
+                          !shop.example &&
+                          shop.phone !== data.buyer.phone &&
+                          (o.stars ? (
+                            <span className="tag">Nilaimu · {o.stars}/5</span>
+                          ) : (
+                            <button
+                              className="primary small"
+                              onClick={() => show({ type: 'review', shop, order: o })}
+                            >
+                              Nilai lapak
+                            </button>
+                          ))}
                         {shop?.phone && !o.code && (
                           <Chat
                             phone={shop.phone}
@@ -618,6 +710,17 @@ function App() {
         {page === 'Akun pembeli' && !blocked && <Account buyer={data.buyer} done={refresh} go={go} />}
       </main>
       <BuyerFooter onGuide={(topic) => show({ type: 'guide', topic })} />
+      {modal?.type === 'review' && (
+        <ReviewForm
+          {...modal}
+          close={close}
+          done={async () => {
+            close()
+            notify('Terima kasih, ulasanmu sudah terbit')
+            await refresh()
+          }}
+        />
+      )}
       {modal?.type === 'guide' && (
         <Guide topic={modal.topic} demo={local.some((shop) => shop.example)} close={close} />
       )}
@@ -657,6 +760,7 @@ function App() {
       )}
       {modal?.type === 'filter' && (
         <Filter
+          setPosition={setPosition}
           {...{ filters, local, close }}
           apply={(f) => {
             setFilters(f)
@@ -785,15 +889,18 @@ function CancelOrder({ order, shop, close, refresh }) {
   )
 }
 
-function Filter({ filters, local, apply, close }) {
+function Filter({ filters, local, apply, close, setPosition }) {
   const [f, set] = useState(filters)
+  const { busy, run, error } = useAction()
   return (
     <Modal title="Filter pencarian" close={close}>
       <div className="stack">
         <label>
           Urutkan
           <select value={f.sort} onChange={(e) => set({ ...f, sort: e.target.value })}>
+            <option value="auto">Otomatis · Terdekat saat mencari</option>
             <option value="sold">Terlaris minggu ini</option>
+            <option value="near">Terdekat dari lokasi saya</option>
             <option value="low">Harga terendah</option>
             <option value="high">Harga tertinggi</option>
           </select>
@@ -821,10 +928,20 @@ function Filter({ filters, local, apply, close }) {
           <button className="secondary" onClick={() => set(defaults)}>
             Reset
           </button>
-          <button className="primary grow" onClick={() => apply(f)}>
+          <button
+            className="primary grow"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                if (f.sort === 'near') setPosition(await getPosition())
+                apply(f)
+              })
+            }
+          >
             Terapkan
           </button>
         </div>
+        {error}
       </div>
     </Modal>
   )
@@ -903,7 +1020,12 @@ function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
     )
   return (
     <Modal title={review ? (data.buyer ? 'Periksa pesanan' : 'Akun pembeli') : shop.name} close={close}>
-      {!review && <Contact shop={shop} />}
+      {!review && (
+        <>
+          <Contact shop={shop} />
+          <StoreReviews shop={shop} />
+        </>
+      )}
       {review && data.owner ? (
         <SwitchRole owner={data.owner} done={refresh} />
       ) : review && !data.buyer ? (
