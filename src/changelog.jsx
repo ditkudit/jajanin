@@ -6,6 +6,22 @@ import './changelog.css'
 const releaseDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'UTC' })
 const releases = [
   {
+    version: '0.6.1',
+    date: '2026-12-19',
+    buyer: {
+      title: 'Penelusuran tiket pembeli',
+      improved: [
+        'Saat memeriksa laporanmu, tim bantuan bisa membuka status lapak dari tiket tanpa memuat ulang halaman.',
+      ],
+    },
+    seller: {
+      title: 'Pemeriksaan lapak dari tiket',
+      fixed: [
+        'Halaman admin tidak lagi berkedip saat tim bantuan berpindah dari daftar tiket ke detail lapak. Filter status tiket tetap terpilih saat kembali.',
+      ],
+    },
+  },
+  {
     version: '0.6.0',
     date: '2026-12-19',
     buyer: {

@@ -1,6 +1,11 @@
 * {
   box-sizing: border-box;
 }
+@media (min-width: 761px) {
+  html {
+    scrollbar-gutter: stable;
+  }
+}
 body {
   margin: 0;
   font:
@@ -169,6 +174,47 @@ nav a {
   padding: 44px clamp(16px, 5vw, 60px);
   display: grid;
   gap: 22px;
+}
+.loadingBar {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 3px;
+  background: #197561;
+  z-index: 1;
+  pointer-events: none;
+  animation: showBar 0s 160ms backwards;
+}
+@keyframes showBar {
+  from {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  nav a {
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
+  }
+  .layout main > .card {
+    animation: enterPanel 160ms ease-out;
+  }
+  .loadingBar {
+    animation: loadPanel 1s 160ms ease-in-out infinite backwards;
+  }
+  @keyframes enterPanel {
+    from {
+      opacity: 0.92;
+      transform: translateY(3px);
+    }
+  }
+  @keyframes loadPanel {
+    from {
+      transform: translateX(-100%) scaleX(0.4);
+    }
+    to {
+      transform: translateX(100%) scaleX(0.4);
+    }
+  }
 }
 .line {
   justify-content: space-between;

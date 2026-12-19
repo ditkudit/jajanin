@@ -27,8 +27,19 @@ const pages = [
   ['/admin/aktivitas', 'Aktivitas', History, 'history', 'Akun admin atau kode lapak'],
   ['/admin/pengguna', 'Admin', Users, 'users', 'Cari nama akun admin'],
 ]
-const page = pages.find(([link]) => location.pathname.replace(/\/$/, '') === link) || pages[0]
-const [, title] = page
+const currentPage = () => pages.find(([link]) => location.pathname.replace(/\/$/, '') === link)
+
+function readRoute(session) {
+  const page = currentPage()
+  const allowed = (entry) => allows(session, entry[3])
+  const permitted = page && allowed(page)
+  return {
+    page: permitted ? page : pages.find(allowed),
+    q: permitted ? new URLSearchParams(location.search).get('q') || '' : '',
+    status: permitted && page[3] === 'tickets' && history.state?.status === 'done' ? 'done' : 'open',
+    offset: 0,
+  }
+}
 const actions = {
   revoke: 'Cabut Pro',
   pause: 'Tangguhkan lapak',
@@ -133,7 +144,7 @@ function Login({ onLogin }) {
   )
 }
 
-function Detail({ row: r, close, save, session, resource }) {
+function Detail({ row: r, close, save, session, resource, navigate }) {
   const ref = useRef()
   const [action, setAction] = useState(
     resource === 'tickets' && allows(session, 'reply') ? 'resolve' : '',
@@ -211,7 +222,9 @@ function Detail({ row: r, close, save, session, resource }) {
           <small>#{r.id}</small>
           {allows(session, 'shops') && (
             <p>
-              <a href={'/admin?q=' + encodeURIComponent(r.code)}>Lihat status lapak →</a>
+              <a href={'/admin?q=' + encodeURIComponent(r.code)} onClick={navigate}>
+                Lihat status lapak →
+              </a>
             </p>
           )}
           {r.resolved && (
@@ -334,37 +347,66 @@ function Detail({ row: r, close, save, session, resource }) {
 
 function Panel({ session, leave }) {
   const available = pages.filter((entry) => allows(session, entry[3]))
-  const [href, title, , resource, placeholder] = available.includes(page) ? page : available[0]
+  const [target, request] = useState(() => readRoute(session))
+  // Keep the last complete panel visible until the next route and its rows are ready together.
+  const [view, show] = useState(null)
+  const pending = view?.route !== target
+  const { page, q, status, offset } = view?.route || target
+  const [href, title, , resource, placeholder] = page
+  const data = view?.data
   const team = resource === 'users'
-  useEffect(() => {
-    if (page[0] !== href) history.replaceState(null, '', href)
-    document.title = title + ' | Jajanin Admin'
-  }, [href])
   const tickets = resource === 'tickets',
     historyPage = resource === 'history'
-  const [q, search] = useState(
-    available.includes(page) ? new URLSearchParams(location.search).get('q') || '' : '',
-  )
-  const [status, filter] = useState('open')
-  const [offset, move] = useState(0)
-  const [revision, refresh] = useState(0)
-  const [data, show] = useState(null)
   const [detail, inspect] = useState(null)
   const [error, fail] = useState('')
   const [message, notice] = useState('')
+  const navigation = useRef(0)
+
+  function visit() {
+    navigation.current++
+    inspect(null)
+    notice('')
+    request(readRoute(session))
+  }
+  function navigate(e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+    e.preventDefault()
+    const url = e.currentTarget.href
+    if (url === location.href) return
+    history.pushState(null, '', url)
+    visit()
+    window.scrollTo(0, 0)
+  }
+  function update(changes) {
+    notice('')
+    request({ ...target, ...changes })
+  }
   useEffect(() => {
+    window.addEventListener('popstate', visit)
+    return () => window.removeEventListener('popstate', visit)
+  }, [session])
+  useEffect(() => {
+    const { page, offset, q, status } = target
+    if (!available.includes(currentPage())) history.replaceState(null, '', page[0])
+    document.title = page[1] + ' | Jajanin Admin'
     const controller = new AbortController()
-    show(null)
     fail('')
-    api(resource + '?' + new URLSearchParams({ offset, q, status }), undefined, controller.signal)
-      .then(show)
+    api(page[3] + '?' + new URLSearchParams({ offset, q, status }), undefined, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) show({ route: target, data })
+      })
       .catch((err) => {
+        if (controller.signal.aborted) return
         if (err.status === 401) leave()
-        else if (!controller.signal.aborted) fail(err.message)
+        else {
+          show({ route: target, data: null })
+          fail(err.message)
+        }
       })
     return () => controller.abort()
-  }, [offset, revision, q, status])
+  }, [target])
   async function save(path, body) {
+    const started = navigation.current
     let result
     try {
       result = await api(path, { ...body, operator: session.login })
@@ -372,9 +414,9 @@ function Panel({ session, leave }) {
       if (e.status === 401) leave()
       throw e
     }
+    if (started !== navigation.current) return result
     if (!result.token) inspect(null)
-    move(0)
-    refresh((v) => v + 1)
+    request({ ...target, offset: 0 })
     notice(
       team
         ? result.token
@@ -392,7 +434,12 @@ function Panel({ session, leave }) {
         {brand}
         <nav>
           {available.map(([href, name, Icon]) => (
-            <a key={name} href={href} aria-current={name === title ? 'page' : undefined}>
+            <a
+              key={name}
+              href={href}
+              onClick={navigate}
+              aria-current={href === target.page[0] ? 'page' : undefined}
+            >
               <Icon size={18} />
               {name}
             </a>
@@ -413,7 +460,8 @@ function Panel({ session, leave }) {
           <span>Keluar</span>
         </button>
       </aside>
-      <main>
+      {pending && <div className="loadingBar" aria-hidden="true" />}
+      <main key={href} aria-busy={pending} inert={page !== target.page}>
         <div className="line">
           <h1>{team ? 'Kelola admin' : title}</h1>
           <small>
@@ -450,12 +498,11 @@ function Panel({ session, leave }) {
             className="search"
             onSubmit={(e) => {
               e.preventDefault()
-              search(e.currentTarget.elements.q.value)
-              move(0)
-              notice('')
+              update({ q: e.currentTarget.elements.q.value, offset: 0 })
             }}
           >
             <input
+              key={q}
               type="search"
               name="q"
               aria-label="Cari"
@@ -470,30 +517,24 @@ function Panel({ session, leave }) {
           {tickets && (
             <select
               aria-label="Status tiket"
-              value={status}
+              value={page === target.page ? target.status : status}
               onChange={(e) => {
-                filter(e.target.value)
-                move(0)
-                notice('')
+                const status = e.target.value
+                history.replaceState({ status }, '')
+                update({ status, offset: 0 })
               }}
             >
               <option value="open">Menunggu</option>
               <option value="done">Selesai</option>
             </select>
           )}
-          <button
-            onClick={() => {
-              notice('')
-              refresh((v) => v + 1)
-            }}
-            aria-label="Perbarui"
-          >
+          <button onClick={() => update({})} aria-label="Perbarui">
             <RefreshCw size={17} />
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
         {message && <p role="status">{message}</p>}
-        <section className="card">
+        <section className="card" inert={pending}>
           {!data && !error && <p>Memuat…</p>}
           {data?.rows.length === 0 && (
             <p>
@@ -546,18 +587,22 @@ function Panel({ session, leave }) {
         </section>
         {(offset > 0 || data?.more) && (
           <div className="line">
-            <button disabled={!offset} onClick={() => move(offset - 20)}>
+            <button disabled={pending || !offset} onClick={() => update({ offset: offset - 20 })}>
               Sebelumnya
             </button>
             <span>{offset / 20 + 1}</span>
-            <button disabled={!data?.more} onClick={() => move(offset + 20)}>
+            <button disabled={pending || !data?.more} onClick={() => update({ offset: offset + 20 })}>
               Berikutnya
             </button>
           </div>
         )}
         {detail &&
           (team ? (
-            <UserDialog row={detail} close={() => inspect(null)} save={save} />
+            <UserDialog
+              row={detail}
+              close={() => inspect((row) => (row === detail ? null : row))}
+              save={save}
+            />
           ) : (
             <Detail
               row={detail}
@@ -565,6 +610,7 @@ function Panel({ session, leave }) {
               save={save}
               session={session}
               resource={resource}
+              navigate={navigate}
             />
           ))}
       </main>
@@ -575,7 +621,7 @@ function Panel({ session, leave }) {
 function App() {
   const [session, set] = useState()
   useEffect(() => {
-    document.title = title + ' | Jajanin Admin'
+    document.title = (currentPage() || pages[0])[1] + ' | Jajanin Admin'
     api('session')
       .then(set)
       .catch(() => set(null))

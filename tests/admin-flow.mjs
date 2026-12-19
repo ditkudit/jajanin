@@ -1,7 +1,48 @@
 import assert from 'node:assert/strict'
 import { authenticatorCode } from './operator.mjs'
 
+async function checkNavigation(admin, url) {
+  const link = (name) => admin.getByRole('link', { name, exact: true })
+  const ready = admin.locator('main[aria-busy="false"]')
+  await ready.getByRole('heading', { name: 'Lapak', exact: true }).waitFor()
+  const sidebar = await admin.locator('aside').elementHandle()
+  const slow = Promise.withResolvers()
+  await admin.route(
+    '**/api/admin/history?*',
+    async (route) => {
+      await slow.promise
+      await route.fulfill({ json: { rows: [], more: false } })
+    },
+    { times: 1 },
+  )
+  try {
+    const loading = admin.waitForRequest('**/api/admin/history?*')
+    await link('Aktivitas').click()
+    await loading
+    await admin.waitForURL(url + '/admin/aktivitas')
+    assert.equal(await link('Aktivitas').getAttribute('aria-current'), 'page')
+    assert.ok(await admin.locator('main[inert] .card').isVisible())
+    assert.equal(await admin.getByText('Memuat…').count(), 0)
+    await link('Tiket').click()
+    await ready.getByLabel('Status tiket').waitFor()
+  } finally {
+    slow.resolve()
+  }
+  const length = await admin.evaluate(() => history.length)
+  await link('Tiket').click()
+  assert.equal(await admin.evaluate(() => history.length), length)
+  assert.equal(await admin.title(), 'Tiket | Jajanin Admin')
+  await admin.goBack()
+  await ready.getByRole('heading', { name: 'Aktivitas' }).waitFor()
+  assert.equal(admin.url(), url + '/admin/aktivitas')
+  await admin.goForward()
+  await ready.getByLabel('Status tiket').waitFor()
+  assert.equal(admin.url(), url + '/admin/tiket')
+  assert.ok(await sidebar.evaluate((el) => el === document.querySelector('aside')))
+}
+
 export async function checkAdminTeam(browser, admin, url, credentials) {
+  await checkNavigation(admin, url)
   await admin.getByRole('link', { name: 'Admin', exact: true }).click()
   await admin.waitForURL(url + '/admin/pengguna')
   await admin.getByText('Superuser · Semua izin').waitFor()
