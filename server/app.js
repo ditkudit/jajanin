@@ -181,7 +181,7 @@ export async function openApp(file, env = process.env, schema) {
           res.setHeader('Location', page)
           return send('', 308, 'text/plain')
         }
-        const path = /^\/admin(?:\/(?:tiket|aktivitas))?\/?$/.test(pathname)
+        const path = /^\/admin(?:\/(?:tiket|aktivitas|pengguna|aktivasi))?\/?$/.test(pathname)
           ? '/admin.html'
           : !page
             ? pathname
@@ -292,7 +292,7 @@ export async function openApp(file, env = process.env, schema) {
           route,
           ip,
           b,
-          work: (db, login) => adminTools({ db, login, route, b, searchParams, changes }),
+          work: (db, actor) => adminTools({ db, actor, route, b, searchParams, changes }),
         })
         if (result.cookie) res.setHeader('Set-Cookie', result.cookie)
         versions.commit(changes)

@@ -2,11 +2,22 @@ import { randomUUID } from 'node:crypto'
 import { check, str, num } from './market.js'
 import { notify } from './notifications.js'
 import { total } from '../src/domain.js'
+import { allows } from './admin-policy.js'
 
 const shopFields = 's.name,s.city,s.area,s.kind,m.code,m.ends,m.trial,p.deadline,p.cleared,p.paused'
 const shops = ' FROM shops s JOIN memberships m ON m.shop=s.id JOIN shop_permits p ON p.shop=s.id '
 
-export async function adminTools({ db, login, route, b, searchParams, changes }) {
+export async function adminTools({ db, actor, route, b, searchParams, changes }) {
+  const { login } = actor
+  const required = {
+    'GET /api/admin/shops': 'shops',
+    'GET /api/admin/tickets': 'tickets',
+    'GET /api/admin/history': 'history',
+    'POST /api/admin/resolve': b.refund ? 'refund' : 'reply',
+    'POST /api/admin/shop': b.action === 'revoke' ? 'revoke' : 'moderate',
+  }[route]
+  check(required, 'Tidak ditemukan.', 404)
+  check(allows(actor, required), 'Akun ini tidak memiliki izin untuk tindakan tersebut.', 403)
   const now = Date.now()
   if (route.startsWith('GET ')) {
     const offset = num(Number(searchParams.get('offset') || 0), 0, 1000000)
