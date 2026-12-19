@@ -1,0 +1,131 @@
+.releasePage {
+  max-width: 740px;
+  margin: 0 auto;
+  padding-bottom: 32px;
+  --release-color: var(--accent-text, #a6350c);
+}
+.buyerShell .releasePage {
+  padding-top: clamp(16px, 3vw, 36px);
+}
+.releasePage .releaseBack {
+  min-height: 38px;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.releasePage .releaseBack:hover {
+  color: var(--release-color);
+}
+.releasePage h1 {
+  font: 900 clamp(28px, 4vw, 36px)/1.15 var(--round);
+  margin-bottom: 6px;
+}
+.releaseNote {
+  border-bottom: 1px solid var(--line);
+  --pad: clamp(16px, 3vw, 26px);
+}
+.releaseNote:first-of-type {
+  background: white;
+  margin: 24px 0 10px;
+  border: 1px solid var(--accent-line, #f5d7c4);
+  border-radius: 20px;
+  overflow: hidden;
+}
+.releaseNote summary {
+  cursor: pointer;
+  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px 10px;
+  padding: 19px var(--pad);
+}
+.releaseNote summary::-webkit-details-marker {
+  display: none;
+}
+.releaseNote summary:focus-visible {
+  outline-offset: -4px;
+}
+.releaseNote summary > svg {
+  grid-area: 1 / 2 / 3;
+  color: var(--muted);
+}
+.releaseNote[open] summary > svg {
+  transform: rotate(180deg);
+}
+.releaseNote:first-of-type summary {
+  background: var(--soft);
+}
+.releaseMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  color: var(--release-color);
+  font-size: 13px;
+}
+.releaseMeta span {
+  background: var(--release-color);
+  color: #fff;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 9px;
+}
+.releaseMeta time {
+  color: #6d6660;
+  font-size: 12px;
+}
+.releaseTitle {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.4;
+  letter-spacing: -0.025em;
+}
+.releaseNote:first-of-type .releaseTitle {
+  font-size: clamp(18px, 3vw, 21px);
+}
+.releaseNote summary:hover .releaseTitle {
+  color: var(--release-color);
+}
+.releaseBody {
+  display: grid;
+  gap: 18px;
+  padding: 0 var(--pad) var(--pad);
+}
+.releaseNote:first-of-type .releaseBody {
+  padding-top: var(--pad);
+}
+.releaseBody h2 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.releaseBody h2 svg,
+.releaseBody li::marker {
+  color: var(--release-color);
+}
+.releaseBody ul {
+  margin: 6px 0 0;
+  padding-left: 24px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #534c45;
+}
+.releaseBody li + li {
+  margin-top: 6px;
+}
+.releasePage .releaseFoot {
+  margin-top: 20px;
+  font-size: 12px;
+}
+@media (max-width: 500px) {
+  .releaseNote:not(:first-of-type) {
+    --pad: 6px;
+  }
+  .releaseBody {
+    padding-bottom: 18px;
+  }
+}

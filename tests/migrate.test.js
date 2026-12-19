@@ -85,6 +85,9 @@ test(
     INSERT INTO orders(id,customer,shop,scope,status,items,created) VALUES('o','b','s','s','Baru','[]',1700000000123);
     INSERT INTO orders(id,customer,shop,scope,status,items,finished) VALUES('done','b','s','s','Selesai','[]',1700000000123);
     INSERT INTO confirmations VALUES('o','012345');
+    INSERT INTO stock_versions VALUES('p',2);
+    INSERT INTO shop_reports(id,shop,buyer,reason,note,created) VALUES('t','s','b','Bantuan pesanan','Sudah bayar',1700000000123);
+    INSERT INTO order_reports(ticket,order_id) VALUES('t','o');
     INSERT INTO orders(id,customer,shop,scope,status,items,created) VALUES('cancel','b','s','s','Batal','[]',1700000000123);
     INSERT INTO buyer_cancellations VALUES('cancel','Jadwal saya berubah',1700000001123);
     INSERT INTO order_notifications VALUES('n','buyer:b','done','Selesai',1700000000123,0);
@@ -117,7 +120,9 @@ test(
       shop_social: 0,
       shop_permits: 0,
       item_standards: 0,
-      shop_reports: 0,
+      stock_versions: 1,
+      shop_reports: 1,
+      order_reports: 1,
       operators: 0,
       operator_sessions: 0,
       operator_log: 0,

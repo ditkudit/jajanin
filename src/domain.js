@@ -6,6 +6,7 @@ export const pages = {
   '/favorit': { page: 'Favorit' },
   '/pesanan': { page: 'Pesanan' },
   '/akun': { page: 'Akun pembeli' },
+  '/changelog': { page: 'Catatan rilis' },
   '/mitra': { page: 'Jajanin Mitra', tab: 'Pesanan' },
   '/mitra/laporan': { page: 'Jajanin Mitra', tab: 'Laporan' },
   '/mitra/chat': { page: 'Jajanin Mitra', tab: 'Chat masuk' },
@@ -14,6 +15,7 @@ export const pages = {
   '/mitra/pro': { page: 'Jajanin Mitra', tab: 'Jajanin Pro' },
   '/mitra/pengaturan': { page: 'Jajanin Mitra', tab: 'Pengaturan' },
   '/mitra/tren': { page: 'Jajanin Mitra', tab: 'Tren lokal' },
+  '/mitra/changelog': { page: 'Jajanin Mitra', tab: 'Catatan rilis' },
 }
 export const networks = {
   Instagram: 'https://www.instagram.com/',
@@ -85,6 +87,16 @@ export function validCancelDetail(value) {
 }
 export const price = (n) => 'Rp' + Math.round(n).toLocaleString('id-ID')
 export const total = (items) => items.reduce((sum, item) => sum + item.price * item.qty, 0)
+// Only keep quantities that can still be ordered from this shop.
+export function syncCart(cart, products) {
+  if (!cart) return null
+  const available = new Set(products.filter((p) => p.shop === cart.shop && p.available).map((p) => p.id))
+  const entries = Object.entries(cart.qty).filter(([id, n]) => n > 0 && available.has(id))
+  if (!entries.length) return null
+  return entries.length === Object.keys(cart.qty).length
+    ? cart
+    : { ...cart, qty: Object.fromEntries(entries) }
+}
 export const normalize = (s) =>
   s
     .toLowerCase()
@@ -98,8 +110,11 @@ export function calculate(recipe) {
     recipe.ingredients.reduce((sum, row) => sum + Number(row.cost), 0) +
     Number(recipe.operations) +
     Number(recipe.packaging)
-  const hpp = batch / Math.max(1, Number(recipe.portions))
-  const suggested = Math.ceil(hpp / (1 - Math.min(99, recipe.margin) / 100) / 500) * 500
+  const portions = Math.max(1, Number(recipe.portions))
+  const hpp = batch / portions
+  // Keep the numerator and denominator integral until the final division.
+  const suggested =
+    Math.ceil((batch * 100) / (portions * (100 - Math.min(99, recipe.margin)) * 500)) * 500
   return { batch, hpp, suggested, profit: suggested - hpp }
 }
 
@@ -148,7 +163,12 @@ export function extract(text, products) {
     .filter((a) => a.alias)
     .sort((a, b) => b.alias.length - a.alias.length)
   const items = new Map()
-  for (const line of text.split(/[\n,;]+/)) {
+  let needsReview = false
+  const excluded =
+    /\b(?:tanpa|batal(?:kan)?|tidak|jangan|gak|ga|nggak|ngga|enggak|gajadi|hapus|kecuali|skip)\b/
+  const question =
+    /\b(?:masih ada|ada stok|tersedia|berapa|apakah|kah|habis|ready|bisa pesan|bisa pesen)\b/
+  for (const line of text.split(/[\n,;!]+|\.(?=\s|$)/)) {
     if (/^\s*(alamat|catatan|notes?|no\.? hp|telepon)\s*[:=-]/i.test(line)) continue
     const body = ' ' + normalize(line.replace(/(\d+)x\b/gi, '$1 x').replace(/\bx(\d+)/gi, 'x $1')) + ' '
     const matches = []
@@ -160,16 +180,40 @@ export function extract(text, products) {
       }
     }
     matches.sort((a, b) => a.i - b.i)
+    if (matches.length && (line.includes('?') || question.test(body))) {
+      needsReview = true
+      continue
+    }
     let cursor = 0
+    let skip = false
     for (let k = 0; k < matches.length; k++) {
       const { i, end, id } = matches[k]
-      const prefix = body.slice(cursor, i).match(before)
-      const suffix = body.slice(end, matches[k + 1]?.i).match(after)
+      const lead = body.slice(cursor, i)
+      const tail = body.slice(end, matches[k + 1]?.i)
+      const prefix = lead.match(before)
+      const suffix = tail.match(after)
       const value = prefix?.[1] || suffix?.[1] || 1
       cursor = end + (!prefix && suffix ? suffix[0].length : 0)
+      if (/\b(?:tapi|pesan|pesen|tambah|mau|ganti)\b/.test(lead)) skip = false
+      if (excluded.test(lead)) skip = true
+      const withdrawn =
+        /^\s*(?:nya\s+)?(?:batal(?:kan)?|gajadi|(?:tidak|gak|ga|nggak|ngga|enggak) (?:jadi|usah))\s*(?:ya|aja)?\s*$/.test(
+          tail,
+        ) && k === matches.length - 1
+      if (skip || withdrawn) {
+        needsReview = true
+        items.delete(id)
+        continue
+      }
       const count = numbers[value] || Number(value)
       if (count > 0) items.set(id, Math.min(999, (items.get(id) || 0) + count))
     }
   }
-  return { name: name || '', phone, note, items: [...items].map(([id, qty]) => ({ id, qty })) }
+  return {
+    name: name || '',
+    phone,
+    note,
+    items: [...items].map(([id, qty]) => ({ id, qty })),
+    ...(needsReview ? { needsReview: true } : {}),
+  }
 }

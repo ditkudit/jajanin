@@ -1,4 +1,5 @@
 import { useConversation } from './chat'
+import { ChangelogLink } from './changelog'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   MapPin,
@@ -282,38 +283,53 @@ export function EditShop({ shop, locked, after, close }) {
   )
 }
 
-export function SupportTickets({ seller = false, support, close }) {
+export function SupportTickets({ seller = false, support, close, order }) {
   const [rows, setRows] = useState(null)
   const { busy, run, error } = useAction()
   async function load() {
-    setRows(await api('tickets'))
+    const tickets = await api('tickets')
+    setRows(order ? tickets.filter((t) => t.shop === order.shop) : tickets)
   }
   useEffect(() => {
     run(load)
   }, [])
   return (
-    <Modal title={seller ? 'Bantuan & tiket' : 'Tiket laporan saya'} close={close}>
+    <Modal
+      title={order ? 'Bantuan pesanan' : seller ? 'Bantuan & tiket' : 'Tiket laporan saya'}
+      close={close}
+    >
       <div className="stack">
-        {seller && rows && !rows.some((r) => !r.resolved) && (
+        {order && (
+          <p>
+            {order.shopName} · #{order.id.slice(0, 6).toUpperCase()}
+            <br />
+            Jelaskan kendala dan kapan kamu membayar. Cek jawaban admin di Akun pembeli → Tiket laporan
+            saya.
+          </p>
+        )}
+        {(seller || order) && rows && !rows.some((r) => !r.resolved) && (
           <form
             className="stack"
             onSubmit={(e) => {
               e.preventDefault()
               const { reason, note } = Object.fromEntries(new FormData(e.currentTarget))
               run(async () => {
-                await api('appeal', { reason, note })
+                if (order) await api('report-shop', { shop: order.shop, orderId: order.id, note })
+                else await api('appeal', { reason, note })
                 await load()
               })
             }}
           >
-            <label>
-              Jenis kendala
-              <select name="reason">
-                {ticketTopics.map((topic) => (
-                  <option key={topic}>{topic}</option>
-                ))}
-              </select>
-            </label>
+            {seller && (
+              <label>
+                Jenis kendala
+                <select name="reason">
+                  {ticketTopics.map((topic) => (
+                    <option key={topic}>{topic}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               Detail kendala
               <textarea
@@ -328,12 +344,12 @@ export function SupportTickets({ seller = false, support, close }) {
             </button>
           </form>
         )}
-        {seller && rows?.some((r) => !r.resolved) && (
+        {(seller || order) && rows?.some((r) => !r.resolved) && (
           <p className="notice">
             Tiketmu sedang ditinjau. Kamu bisa membuka tiket baru setelah admin menjawab.
           </p>
         )}
-        {!seller && <p>Untuk membuat laporan, buka detail lapak dan pilih Laporkan lapak.</p>}
+        {!seller && !order && <p>Untuk membuat laporan, buka detail lapak dan pilih Laporkan lapak.</p>}
         {support && (
           <a className="link" href={'mailto:' + support}>
             {support}
@@ -350,13 +366,17 @@ export function SupportTickets({ seller = false, support, close }) {
         {rows?.map((row) => (
           <article className="ticketStatus" key={row.id}>
             <div className="spread wrap">
-              <b>{row.reason}</b>
+              <b>
+                {row.reason}
+                {row.order_id && ' #' + row.order_id.slice(0, 6).toUpperCase()}
+              </b>
               <small>{row.resolved ? 'Selesai' : 'Menunggu admin'}</small>
             </div>
             <p>
               {row.name} · {new Date(row.created).toLocaleDateString('id-ID')}
             </p>
             <p>{row.note}</p>
+            {!!row.refunded && <p>Admin mencatat pengembalian dana penuh.</p>}
             {row.reply && (
               <p>
                 <b>Jawaban admin</b>
@@ -744,6 +764,7 @@ export function Account({ buyer, go, done, support }) {
             <button className="choice" onClick={() => setTickets(true)}>
               <TicketCheck /> Tiket laporan saya <ChevronRight />
             </button>
+            <ChangelogLink go={go} />
           </div>
           {tickets && <SupportTickets support={support} close={() => setTickets(false)} />}
           {error}
@@ -864,6 +885,13 @@ export function Conversation({ order, side, partner, close, channel }) {
 }
 
 export function BuyerCode({ order, shop }) {
+  if (!shop)
+    return (
+      <div className="confirmBox stack">
+        <b>Kode konfirmasi · {order.code}</b>
+        <p>Simpan kode ini. Jangan bagikan kode selama lapak tidak tersedia.</p>
+      </div>
+    )
   return (
     <div className="confirmBox stack">
       <b>Kode konfirmasi · {order.code}</b>

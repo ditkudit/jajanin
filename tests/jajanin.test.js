@@ -11,7 +11,8 @@ import { limiter } from '../server/market.js'
 import { openSQLite, sqliteQueries } from '../server/database.js'
 import { notify } from '../server/notifications.js'
 import { ingest } from '../server/webhook.js'
-import { calculate, extract } from '../src/domain.js'
+import { calculate, extract, syncCart } from '../src/domain.js'
+import pkg from '../package.json' with { type: 'json' }
 import { testApp } from './database.mjs'
 import { salesInsights, shopZone } from '../src/sales.js'
 import { risk, deadlineFrom } from '../server/safety.js'
@@ -55,8 +56,54 @@ test('Ekstraksi chat, nama, telepon, catatan dan nama menu terpanjang', () => {
   )
 })
 
+test('Draf tidak memilih menu yang dibatalkan, dikecualikan atau ditanyakan', () => {
+  const list = [...menu, { id: 'd', name: 'Ayam Geprek' }]
+  for (const text of [
+    '2 ayam geprek, batal es teh',
+    '2 ayam geprek tanpa es teh',
+    '2 ayam geprek, es teh nggak jadi',
+    '2 ayam geprek, jangan pakai es teh',
+    'es teh 1, 2 ayam geprek, es teh batal',
+  ]) {
+    const draft = extract(text, list)
+    assert.equal(draft.needsReview, true)
+    assert.deepEqual(draft.items, [{ id: 'd', qty: 2 }], text)
+  }
+  for (const text of ['Kak, es teh masih ada?', 'ada es teh?', 'es teh ready', 'berapa harga es teh'])
+    assert.deepEqual(extract(text, list).items, [])
+  assert.deepEqual(extract('Kak pesan 2 ayam geprek dan 3 es teh ya', list).items, [
+    { id: 'd', qty: 2 },
+    { id: 'c', qty: 3 },
+  ])
+  assert.deepEqual(extract('2 ayam geprek. Es teh masih ada?', list).items, [{ id: 'd', qty: 2 }])
+  assert.deepEqual(extract('1 bakso\nNo. HP: 081234567890', list).items, [{ id: 'b', qty: 1 }])
+})
+
+test('Keranjang mempertahankan jumlah dari lapak yang sama dan kosong bila semua habis', () => {
+  const cart = { shop: 's', qty: { a: 2, b: 1 } }
+  const a = { id: 'a', available: 1, shop: 's' },
+    b = { ...a, id: 'b' }
+  assert.equal(syncCart(cart, [a, b]), cart)
+  assert.deepEqual(syncCart(cart, [a, { ...b, available: 0 }]).qty, { a: 2 })
+  assert.equal(syncCart(cart, [{ ...a, shop: 'lain' }]), null)
+  assert.equal(syncCart(cart, []), null)
+})
+
 test('HPP per porsi, margin dan pembulatan harga', () => {
   assert.deepEqual(calculate(recipe), { batch: 40000, hpp: 4000, suggested: 6000, profit: 2000 })
+  const suggest = (cost, margin) =>
+    calculate({ portions: 1, ingredients: [{ cost }], packaging: 0, operations: 0, margin }).suggested
+  assert.deepEqual(
+    [699, 700, 701].map((cost) => suggest(cost, 30)),
+    [1000, 1000, 1500],
+  )
+  for (let cost = 500; cost <= 30000; cost += 100)
+    for (let margin = 10; margin <= 90; margin += 5) {
+      const price = suggest(cost, margin)
+      assert.equal(price % 500, 0)
+      assert.ok(price * (100 - margin) >= cost * 100)
+      assert.ok((price - 500) * (100 - margin) < cost * 100)
+    }
 })
 
 async function* events(response) {
@@ -165,7 +212,7 @@ test('Katalog mengirim tautan foto, foto habis hanya bisa dimuat pemilik', async
   await owner('product', { ...prod, id: p.id, unit: 'gelas' })
   const changed = (await guest('state?since=' + state.revision)).products[0]
   assert.deepEqual(await guest(changed.photo.slice(5)), image)
-  await owner('product', { id: p.id, toggle: true })
+  await owner('product', { id: p.id, available: false, stock_version: 0 })
   await guest(path, undefined, 404)
   assert.deepEqual(await owner(path), image)
 })
@@ -200,6 +247,25 @@ async function checkoutFixture(t) {
     },
   }
 }
+test('Dua kasir memilih stok tujuan yang sama, kiriman lawas tidak membalik status terbaru', async (t) => {
+  const { seller, other, buyer, request } = await checkoutFixture(t)
+  await other('access', { ...credentials, mode: 'login' })
+  const id = request.items[0].id
+  await seller('product', { id, toggle: true }, 409)
+  await seller('product', { id, available: 'false' }, 400)
+  for (const [stock_version, available] of [
+    [0, false],
+    [1, true],
+  ]) {
+    const update = { id, stock_version, available }
+    await Promise.all([seller('product', update), other('product', update)])
+    assert.equal((await buyer('state')).products.length, available ? 1 : 0)
+    assert.equal((await seller('mitra')).products[0].stock_version, stock_version + 1)
+  }
+  await seller('product', { id, stock_version: 0, available: false }, 409)
+  assert.equal((await buyer('state')).products.length, 1)
+})
+
 test('Favorit terikat ke pembeli meski sesi kedaluwarsa, atau berganti ke demo dan akun lain', async (t) => {
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
@@ -363,11 +429,23 @@ test('Media sosial khusus pemilik, hanya alamat profil resmi dan bisa dihapus. T
   assert.equal((await other('state')).shops[0].social, undefined)
   await other('trends', undefined, 403)
   await buyer('trends', undefined, 403)
+  const manual = await seller('record', {
+    channel: 'Langsung',
+    name: 'Kasir',
+    items: request.items,
+    requestId: 'kasir-tren',
+  })
+  await seller('status', { id: manual.id, status: 'Diproses' })
+  await seller('status', { id: manual.id, status: 'Selesai' })
+  assert.equal((await seller('mitra')).products[0].sold, 1)
+  assert.equal((await buyer('state')).products[0].sold, 0)
   assert.deepEqual(await seller('trends'), { position: 0, entries: [] })
   const { id } = await buyer('buy', { ...request, ...(await pickup(buyer, shop)) })
   const { code } = (await buyer('state')).orders[0]
   await seller('status', { id, status: 'Diproses', code })
   await seller('status', { id, status: 'Selesai', received: true })
+  assert.equal((await seller('mitra')).products[0].sold, 2)
+  assert.equal((await buyer('state')).products[0].sold, 1)
   assert.deepEqual(await seller('trends'), {
     position: 1,
     entries: [
@@ -393,7 +471,12 @@ test('NIB privat, batas enam bulan tidak bergeser setelah pengajuan atau login d
   assert.ok(!JSON.stringify(state).includes(nib))
   await buyer('buyer', { mode: 'login', phone: '081200003456', password: 'contoh12345' })
   const stale = await pickup(buyer, shop)
+  const beforeExpiry = await buyer('state')
   now = deadline + 100
+  const expired = await buyer('state?since=' + beforeExpiry.revision)
+  assert.equal(expired.shops.length, 0)
+  assert.equal(expired.orders[0].code, beforeExpiry.orders[0].code)
+  assert.equal(expired.orders[0].shopName, credentials.name)
   assert.equal((await other('state')).products.length, 0)
   assert.equal((await buyer('state')).orders[0].id, id)
   await buyer('location', locationAtShop(shop), 403)
@@ -775,6 +858,7 @@ test('Dua pesanan dan perubahan status bersamaan hanya diproses sekali', async (
     buyer = client()
   assert.deepEqual(await buyer('health'), {
     ok: true,
+    version: pkg.version,
     database: process.env.TEST_DATABASE_URL ? 'postgres' : 'sqlite',
   })
   await seller('access', credentials)
@@ -1205,6 +1289,91 @@ test('Pesanan pelanggan diterima lapak yang tepat dan baru dihitung setelah sele
   await seller('dashboard', undefined, 401)
   await seller('access', { ...credentials, mode: 'login' })
   assert.equal((await seller('dashboard')).recipes[0].name, recipe.name)
+})
+
+test('Lapak ditangguhkan menyembunyikan tujuan transfer, mempertahankan kode dan menyediakan tiket pengembalian', async (t) => {
+  const operator = seedOperator(),
+    client = await setup(t, { DEMO: '0' }, operator.initialize)
+  const seller = client(),
+    buyer = client(),
+    other = client(),
+    admin = client()
+  const tool = (path, body, status = 200) =>
+    admin('admin/' + path, body, status, { 'X-Jajanin-Admin': '1' })
+  const login = operator.credentials()
+  await tool('login', login)
+  await seller('access', credentials)
+  await seller('product', prod)
+  const bank = { name: 'Bank Uji', number: '000999121', holder: 'Siti' }
+  await seller('payment-settings', { password: credentials.password, delivery: false, bank })
+  for (const [user, phone] of [
+    [buyer, '081200003456'],
+    [other, '081200003457'],
+  ])
+    await user('buyer', { mode: 'register', phone, name: 'Citra', password: 'contoh12345' })
+  const { id: product, shop, price } = (await buyer('state')).products[0]
+  const { id } = await buyer('buy', {
+    shop,
+    confirmed: true,
+    ...(await pickup(buyer, shop)),
+    method: 'Bank',
+    items: [{ id: product, qty: 1, price }],
+  })
+  const read = 'payment?id=' + id
+  const before = await buyer('state')
+  assert.deepEqual((await buyer(read)).destination, bank)
+  const { code } = (await tool('shops')).rows[0]
+  const operatorAction = { operator: login.login, code }
+  await tool('shop', {
+    ...operatorAction,
+    confirm: code,
+    action: 'pause',
+    paused: null,
+    reason: 'Pemeriksaan transaksi',
+  })
+  const hidden = await buyer('state?since=' + before.revision)
+  assert.equal(hidden.shops.length, 0)
+  assert.equal(hidden.orders[0].unavailable, true)
+  assert.equal(hidden.orders[0].shopName, credentials.name)
+  assert.ok(before.orders[0].code)
+  assert.equal(hidden.orders[0].code, before.orders[0].code)
+  assert.equal((await buyer(read)).destination, null)
+  assert.equal((await buyer(read)).unavailable, true)
+  await buyer('payment', { id, action: 'report' })
+  const report = { shop, orderId: id, note: 'Dana sudah dikirim sebelum penangguhan.' }
+  await other('report-shop', report, 404)
+  const ticket = await buyer('report-shop', report)
+  await buyer('report-shop', report, 409)
+  assert.equal((await tool('tickets')).rows[0].order_id, id)
+  assert.deepEqual(await seller('tickets'), [])
+  const { reported, destination } = await seller(read)
+  assert.deepEqual(destination, bank)
+  await seller('payment', { id, action: 'approve', reported })
+  await seller('status', { id, status: 'Batal' }, 409)
+  await seller('status', { id, status: 'Diproses', code: 'wrong' }, 400)
+  const paid = (await buyer('state')).orders[0]
+  assert.equal(paid.paystate, 'paid')
+  assert.equal(paid.code, before.orders[0].code)
+  const resolve = {
+    ...operatorAction,
+    id: ticket.id,
+    reply: 'Pengembalian diverifikasi.',
+    refund: id,
+    confirm: id.slice(0, 6).toUpperCase(),
+    paystate: 'paid',
+  }
+  await tool('resolve', { ...resolve, confirm: '' }, 409)
+  await tool('resolve', { ...resolve, paystate: 'review' }, 409)
+  assert.equal((await buyer('tickets'))[0].resolved, null)
+  await tool('resolve', resolve)
+  await tool('resolve', resolve, 409)
+  assert.ok((await buyer('tickets'))[0].refunded)
+  const refunded = (await buyer('state')).orders[0]
+  assert.equal(refunded.status, 'Batal')
+  assert.equal(refunded.code, null)
+  assert.equal((await seller('dashboard')).orders[0].paystate, 'refunded')
+  assert.equal((await tool('history')).rows[0].action, 'refund')
+  await buyer(read, undefined, 409)
 })
 
 test('Admin terpisah, TOTP sekali pakai, tiket, penangguhan dan pencabutan Pro tercatat', async (t) => {

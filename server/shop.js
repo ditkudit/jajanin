@@ -31,6 +31,11 @@ export async function saveSocial(db, owner, body) {
   else await db.run('DELETE FROM shop_social WHERE shop=?', owner.id)
 }
 
+// One rule for the buyer catalog and Mitra trends. Cashier entries stay in private reports.
+export const rankedSale = `s.example=0 AND o.scope=o.shop AND o.channel='Jajanin' AND o.status='Selesai'
+  AND EXISTS (SELECT 1 FROM order_checkout c WHERE c.orderId=o.id AND c.paystate='paid')
+  AND EXISTS (SELECT 1 FROM buyers b WHERE b.id=o.customer AND b.phone<>s.phone)`
+
 // Only return public weekly counts for currently listed items in the same market.
 export async function localTrends(db, owner, scope, since) {
   const params = [owner.city, owner.kind, owner.example]
@@ -51,7 +56,7 @@ export async function localTrends(db, owner, scope, since) {
     'SELECT o.items FROM orders o JOIN shops s ON s.id=o.shop WHERE ' +
       group +
       " AND o.status='Selesai' AND o.finished>=? AND " +
-      (owner.example ? 'o.scope=?' : 'o.scope=o.shop'),
+      (owner.example ? 'o.scope=?' : rankedSale),
     ...params,
     since,
     ...(owner.example ? [scope] : []),
@@ -66,7 +71,7 @@ export async function localTrends(db, owner, scope, since) {
   for (const item of items) {
     const s = stores.get(item.shop)
     if (!s || listingRisk(item)) continue
-    const sold = item.base + (counts.get(item.id) || 0)
+    const sold = (owner.example ? item.base : 0) + (counts.get(item.id) || 0)
     s.sold += sold
     if (!s.top || s.top.sold < sold) s.top = { name: item.name, sold }
   }

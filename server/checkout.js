@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { authenticate, check, str } from './market.js'
+import { authenticate, check, str, publicShop } from './market.js'
 import { notify } from './notifications.js'
-import { checkTrade } from './safety.js'
+import { checkTrade, canTrade } from './safety.js'
 import { orderDetails, total } from '../src/domain.js'
 
 // Keep large images and payment instructions off catalog and order-list responses.
@@ -355,7 +355,7 @@ export async function payment({ db, b, route, searchParams, buyer, scope, limit,
   check(scope || buyer, 'Masuk dulu.', 401)
   // All writes take the order lock first, just like status transitions.
   const order = await db.one(
-    'SELECT customer,scope,items,status FROM orders WHERE id=? AND (customer=? OR scope=?)' +
+    'SELECT customer,scope,shop,items,status FROM orders WHERE id=? AND (customer=? OR scope=?)' +
       (read ? '' : db.lock),
     id,
     buyer?.id || null,
@@ -364,16 +364,25 @@ export async function payment({ db, b, route, searchParams, buyer, scope, limit,
   check(order, 'Pembayaran tidak tersedia.', 404)
   const row = await db.one('SELECT * FROM order_checkout WHERE orderId=?', id)
   check(row && row.method !== 'COD' && order.status === 'Baru', 'Periksa kembali status pesanan.', 409)
-  if (read)
+  if (read) {
+    const unavailable =
+      !!buyer &&
+      !(await canTrade(db, await db.one('SELECT ' + publicShop + ' FROM shops WHERE id=?', order.shop)))
     return {
       id,
       method: row.method,
       paystate: row.paystate,
       proof: row.proof,
       total: total(JSON.parse(order.items)),
-      destination: row.method === 'Bank' ? JSON.parse(row.destination) : row.destination,
+      unavailable,
+      destination: unavailable
+        ? null
+        : row.method === 'Bank'
+          ? JSON.parse(row.destination)
+          : row.destination,
       reported: row.reported,
     }
+  }
   if (b.action === 'report') {
     check(buyer && buyer.id === order.customer, 'Hanya pembeli yang dapat melaporkan pembayaran.', 403)
     check(['unpaid', 'retry'].includes(row.paystate), 'Pembayaran sudah dilaporkan.', 409)

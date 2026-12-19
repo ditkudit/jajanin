@@ -14,6 +14,7 @@ import { ShopFields, EditShop, Verify, ThreadButton, Conversation } from './mark
 import { Reports, ReceiptButton, Receipt } from './reports'
 import { ProPage } from './pro'
 import { Settings, Trends, LicenseFields } from './settings'
+import { Changelog } from './changelog'
 import { resizePhoto } from './photos'
 import React, { useState, useEffect } from 'react'
 import {
@@ -196,7 +197,10 @@ export function Merchant({ data, go, refresh, notify, section }) {
   }
   function update(path, body, text) {
     run(async () => {
-      await api(path, body)
+      await api(path, body).catch(async (err) => {
+        if (err.status === 409) await refresh().catch(() => {})
+        throw err
+      })
       await after(text)
     })
   }
@@ -357,6 +361,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
           />
         )}
         {tab === 'Tren lokal' && <Trends shop={shop} />}
+        {tab === 'Catatan rilis' && <Changelog go={go} seller />}
         {tab === 'Pesanan' &&
           shop.permit &&
           (!!shop.permit.paused || (!shop.permit.cleared && shop.permit.deadline <= Date.now())) && (
@@ -582,7 +587,7 @@ export function Merchant({ data, go, refresh, notify, section }) {
                   <b>{p.name}</b>
                   <p>
                     {price(p.price)}
-                    {p.unit && ' / ' + p.unit} · {p.sold} dipesan
+                    {p.unit && ' / ' + p.unit} · {p.sold} terjual dari semua kanal
                   </p>
                 </div>
                 {!shop.example ? (
@@ -595,8 +600,13 @@ export function Merchant({ data, go, refresh, notify, section }) {
                     </button>
                     <button
                       className="secondary small"
+                      disabled={busy}
                       onClick={() =>
-                        update('product', { id: p.id, toggle: true }, 'Ketersediaan diubah')
+                        update(
+                          'product',
+                          { id: p.id, available: !p.available, stock_version: p.stock_version },
+                          p.available ? 'Ditandai habis' : 'Tersedia kembali',
+                        )
                       }
                     >
                       {p.available ? 'Tandai habis' : 'Aktifkan'}
@@ -659,10 +669,13 @@ function Record({ shop, products, message, close, after }) {
   const [similar, setSimilar] = useState(null)
   const [channel, setChannel] = useState(message?.channel || 'WhatsApp')
   const [raw, setRaw] = useState(message?.body || '')
-  const [form, setForm] = useState(message?.parsed || { name: '', phone: '', note: '' })
-  const [qty, setQty] = useState(
-    Object.fromEntries((message?.parsed.items || []).map((i) => [i.id, i.qty])),
-  )
+  const [form, setForm] = useState(() => {
+    if (!message) return { name: '', phone: '', note: '' }
+    // Recheck drafts received before the current parser, keeping sender details from Meta.
+    const parsed = extract(message.body, products)
+    return { ...message.parsed, items: parsed.items, needsReview: parsed.needsReview }
+  })
+  const [qty, setQty] = useState(Object.fromEntries((form.items || []).map((i) => [i.id, i.qty])))
   const [review, setReview] = useState(!!message)
   const { busy, run, error } = useAction()
   const items = pick(products, qty)
@@ -782,9 +795,11 @@ function Record({ shop, products, message, close, after }) {
             )}
             {review && (
               <p className="notice">
-                {items.length
-                  ? items.length + ' menu dikenali. Cek jumlah, nama, dan catatan sebelum menyimpan.'
-                  : 'Tidak ada menu yang cocok. Pilih menu secara manual di bawah.'}
+                {form.needsReview
+                  ? 'Ada pertanyaan atau perubahan pesanan. Item yang meragukan tidak dipilih otomatis. Cocokkan lagi dengan chat.'
+                  : items.length
+                    ? items.length + ' menu dikenali. Cek jumlah, nama, dan catatan sebelum menyimpan.'
+                    : 'Tidak ada menu yang cocok. Pilih menu secara manual di bawah.'}
               </p>
             )}
           </>

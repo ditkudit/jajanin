@@ -4,6 +4,14 @@ Lihat [panduan kirim update dan pemasangan otomatis di VM](deploy/README.md) unt
 
 Aplikasi web untuk UMKM makanan, penyedia jasa dan pembeli. React dan Vite menyusun tampilan. Server Node.js mendukung PostgreSQL dan SQLite, serta melayani aplikasi dari satu alamat. Pembeli membayar langsung ke lapak. Jajanin mencatat konfirmasi manual tanpa memindahkan uang.
 
+## Catatan rilis
+
+Pembeli membuka **Changelog** dari Akun pembeli atau Panduan di bagian bawah halaman (`/changelog`). Pelapak membukanya dari Pengaturan (`/mitra/changelog`). Versi v0.1.0 hingga v0.4.0 mengelompokkan riwayat Git. Penomoran resmi dimulai pada v0.5.0. Saat merilis perubahan, perbarui versi paket dan tambahkan entri untuk kedua portal di `src/changelog.jsx`. Versi yang terpasang dapat diperiksa di `/api/health`.
+
+Peringkat publik dan Tren lokal menghitung jumlah item yang masih tersedia dari pesanan Jajanin yang selesai dalam tujuh hari terakhir dengan pembayaran dikonfirmasi pelapak. Pesanan dengan nomor WhatsApp lapak sendiri serta penjualan yang dimasukkan kasir hanya masuk laporan internal. Data demo tetap terpisah.
+
+Saat lapak tidak tersedia, pembeli dapat membuka **Bantuan pesanan** dari pesanan aktif. Tujuan pembayaran disembunyikan. Pembeli tetap dapat melaporkan pembayaran sebelumnya. Jika dana dikembalikan penuh di luar aplikasi, admin harus memeriksa bukti dan memastikan penerimaan pembeli sebelum mencatat pengembalian pada tiket terkait. Tindakan ini menutup pesanan, memberi tahu kedua pihak, dan tercatat di aktivitas admin. Aplikasi tidak memindahkan dana.
+
 ## Menjalankan di Windows
 
 Gunakan Node.js 24 LTS atau 26 dan jalankan perintah dari folder proyek. Versi yang diuji adalah 26.13.1.

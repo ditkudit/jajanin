@@ -30,6 +30,7 @@ const states = {
   review: 'Menunggu pengecekan lapak',
   retry: 'Dana belum ditemukan',
   paid: 'Pembayaran diterima',
+  refunded: 'Dana dikembalikan',
 }
 export const canCancel = (o) => o.paystate !== 'review' && o.paystate !== 'paid'
 export const canProcess = (o) => !o.method || o.method === 'COD' || o.paystate === 'paid'
@@ -461,8 +462,10 @@ export function PaymentSettings({ close, after, service }) {
   )
 }
 
-export function PaymentDialog({ id, seller = false, close, after }) {
+export function PaymentDialog({ id, order, seller = false, close, after }) {
   const [data, , placeholder] = useDetails('payment?id=' + encodeURIComponent(id))
+  const unavailable = data?.unavailable || order?.unavailable
+  const changed = order && data && (order.status !== 'Baru' || order.paystate !== data.paystate)
   const [proof, setProof] = useState(null)
   const [reading, setReading] = useState(false)
   const { run, error, busy } = useAction()
@@ -482,6 +485,8 @@ export function PaymentDialog({ id, seller = false, close, after }) {
     <Modal title={seller ? 'Cek pembayaran' : 'Pembayaran pesanan'} close={() => !busy && close()}>
       {!data ? (
         placeholder
+      ) : changed ? (
+        <p>Status pesanan berubah. Tutup untuk melihat status terbaru.</p>
       ) : (
         <div className="stack checkoutFlow">
           <div className="decisionSummary spread">
@@ -507,8 +512,15 @@ export function PaymentDialog({ id, seller = false, close, after }) {
                 <p className="fine">Dilaporkan {new Date(data.reported).toLocaleString('id-ID')}</p>
               )}
             </>
+          ) : unavailable ? (
+            <p className="notice">
+              Lapak sedang tidak tersedia. Jangan kirim uang. Bila sudah membayar, laporkan transaksi
+              sebelumnya dan gunakan Bantuan pesanan untuk menghubungi admin.
+            </p>
           ) : (
-            <Destination method={data.method} value={data.destination} />
+            ['unpaid', 'retry'].includes(data.paystate) && (
+              <Destination method={data.method} value={data.destination} />
+            )
           )}
           {data.paystate === 'review' ? (
             <>
@@ -532,7 +544,7 @@ export function PaymentDialog({ id, seller = false, close, after }) {
             </>
           ) : !seller && data.paystate !== 'paid' ? (
             <>
-              {data.paystate === 'retry' && (
+              {!unavailable && data.paystate === 'retry' && (
                 <p className="notice">
                   Lapak belum menemukan dana. Periksa transaksi dan hubungi lapak sebelum membayar lagi.
                 </p>
@@ -544,11 +556,11 @@ export function PaymentDialog({ id, seller = false, close, after }) {
                 onBusy={setReading}
               />
               <p className="fine">
-                Bayar langsung ke lapak sesuai total. Tutupi saldo dan informasi pribadi pada bukti.
-                Setelah melapor, pembatalan mandiri dikunci selama pengecekan.
+                {!unavailable && 'Bayar langsung ke lapak sesuai total. '}Tutupi saldo dan informasi
+                pribadi pada bukti. Setelah melapor, pembatalan mandiri dikunci selama pengecekan.
               </p>
               <button className="primary" disabled={busy || reading} onClick={() => send('report')}>
-                Saya sudah bayar
+                {unavailable ? 'Laporkan pembayaran sebelumnya' : 'Saya sudah bayar'}
               </button>
             </>
           ) : (
@@ -567,9 +579,16 @@ export function CheckoutDetails({ order: o, show, seller = false, shop }) {
   const pay = o.method !== 'COD' && o.status === 'Baru' && o.paystate !== 'paid' && (!seller || review)
   return (
     <div className="orderPayment">
+      {o.unavailable && (
+        <p className="notice">
+          Lapak sedang tidak tersedia.{' '}
+          {['Baru', 'Diproses'].includes(o.status) &&
+            'Jangan kirim uang. Hubungi admin lewat Bantuan pesanan jika sudah membayar.'}
+        </p>
+      )}
       <div className="row">
         <MapPin size={16} />
-        <b>{fulfillmentLabel(shop, o.delivery)}</b>
+        <b>{fulfillmentLabel(shop || { kind: o.shopKind }, o.delivery)}</b>
         <span>· {distanceText(o.distance)}</span>
       </div>
       {o.address && (
@@ -585,7 +604,15 @@ export function CheckoutDetails({ order: o, show, seller = false, shop }) {
         {o.paystate === 'paid' ? <ShieldCheck size={16} /> : <Clock size={16} />}
         <b>{o.method === 'Bank' ? 'Transfer bank' : o.method}</b>
         <span>
-          {o.status === 'Batal' ? 'Batal' : review && seller ? 'Periksa dana masuk' : states[o.paystate]}
+          {o.paystate === 'refunded'
+            ? states.refunded
+            : o.status === 'Batal'
+              ? 'Batal'
+              : review && seller
+                ? 'Periksa dana masuk'
+                : o.unavailable && canCancel(o)
+                  ? 'Pembayaran dijeda'
+                  : states[o.paystate]}
         </span>
       </div>
       {pay && (
@@ -597,9 +624,11 @@ export function CheckoutDetails({ order: o, show, seller = false, shop }) {
             ? 'Cek pembayaran'
             : review
               ? 'Lihat laporan pembayaran'
-              : o.paystate === 'retry'
-                ? 'Cek ulang pembayaran'
-                : 'Lanjut bayar'}
+              : o.unavailable
+                ? 'Sudah transfer? Laporkan di sini'
+                : o.paystate === 'retry'
+                  ? 'Cek ulang pembayaran'
+                  : 'Lanjut bayar'}
         </button>
       )}
     </div>

@@ -238,6 +238,17 @@ dialog[open] {
   display: grid;
   gap: 16px;
 }
+.refundCheck {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 10px;
+  cursor: pointer;
+}
+.refundCheck input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0;
+}
 dialog::backdrop {
   background: #122e2c80;
 }

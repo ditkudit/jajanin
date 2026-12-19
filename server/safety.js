@@ -5,7 +5,9 @@ import { reportReasons, ticketTopics } from '../src/domain.js'
 export const safetyTables = [
   "CREATE TABLE IF NOT EXISTS shop_permits(shop TEXT PRIMARY KEY REFERENCES shops(id), deadline BIGINT NOT NULL, nib TEXT NOT NULL DEFAULT '', cleared BIGINT, paused BIGINT)",
   'CREATE TABLE IF NOT EXISTS item_standards(product TEXT PRIMARY KEY REFERENCES products(id), origin TEXT NOT NULL, certificate TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS stock_versions(product TEXT PRIMARY KEY REFERENCES products(id), revision INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS shop_reports(id TEXT PRIMARY KEY, shop TEXT NOT NULL REFERENCES shops(id), buyer TEXT REFERENCES buyers(id), reason TEXT NOT NULL, note TEXT NOT NULL, created BIGINT NOT NULL, resolved BIGINT, reply TEXT)',
+  'CREATE TABLE IF NOT EXISTS order_reports(ticket TEXT PRIMARY KEY REFERENCES shop_reports(id), order_id TEXT NOT NULL REFERENCES orders(id), refunded BIGINT)',
   'CREATE UNIQUE INDEX IF NOT EXISTS pending_report ON shop_reports(buyer,shop) WHERE resolved IS NULL',
   'CREATE UNIQUE INDEX IF NOT EXISTS pending_appeal ON shop_reports(shop) WHERE resolved IS NULL AND buyer IS NULL',
   'CREATE UNIQUE INDEX IF NOT EXISTS verified_nib ON shop_permits(nib) WHERE cleared IS NOT NULL',
@@ -305,10 +307,21 @@ export async function applySafety(db, shops, products, owner = false) {
   }
 }
 
+export async function canTrade(db, shop) {
+  if (!shop) return false
+  if (shop.example) return true
+  const permit = await db.one(
+    'SELECT p.deadline,p.paused,p.cleared,m.customization FROM shop_permits p LEFT JOIN memberships m ON m.shop=p.shop AND m.ends>? WHERE p.shop=?',
+    Date.now(),
+    shop.id,
+  )
+  return (
+    !!permit && !isClosed(permit) && !shopRisk({ ...shop, ...JSON.parse(permit.customization || '{}') })
+  )
+}
+
 export async function checkTrade(db, shop) {
-  if (shop.example) return
-  const permit = await db.one('SELECT deadline,paused,cleared FROM shop_permits WHERE shop=?', shop.id)
-  check(permit && !isClosed(permit) && !shopRisk(shop), 'Lapak belum bisa menerima transaksi.', 403)
+  check(await canTrade(db, shop), 'Lapak belum bisa menerima transaksi.', 403)
 }
 
 export async function checkMedia(db, entity, owner) {
@@ -323,9 +336,9 @@ export async function checkMedia(db, entity, owner) {
 export async function tickets(db, buyer, owner) {
   check(buyer || (owner && !owner.example), 'Masuk untuk melihat tiket.', 401)
   return db.all(
-    'SELECT r.id,s.name,r.reason,r.note,r.created,r.resolved,r.reply FROM shop_reports r JOIN shops s ON s.id=r.shop WHERE ' +
+    'SELECT r.id,r.shop,s.name,r.reason,r.note,r.created,r.resolved,r.reply,t.order_id,t.refunded FROM shop_reports r JOIN shops s ON s.id=r.shop LEFT JOIN order_reports t ON t.ticket=r.id WHERE ' +
       (buyer ? 'r.buyer=?' : 'r.shop=? AND r.buyer IS NULL') +
-      ' ORDER BY r.created DESC LIMIT 30',
+      ' ORDER BY CASE WHEN r.resolved IS NULL THEN 0 ELSE 1 END, r.created DESC LIMIT 30',
     buyer?.id || owner.id,
   )
 }
@@ -334,11 +347,23 @@ export async function reportShop(db, b, buyer, limit, ip, now, owner = null) {
   limit('report-user:' + (buyer?.id || owner.id), 6, 3600000)
   limit('report-ip:' + ip, 30, 3600000)
   const shop = owner?.id || str(b.shop, 64, true)
-  const note = str(b.note ?? '', 300, !!owner)
-  const reason = owner ? (b.reason ?? ticketTopics[0]) : b.reason
+  const orderId = buyer && b.orderId !== undefined ? str(b.orderId, 64, true) : null
+  const note = str(b.note ?? '', 300, !!owner || !!orderId)
+  const reason = owner ? (b.reason ?? ticketTopics[0]) : orderId ? 'Bantuan pesanan' : b.reason
   if (owner) check(ticketTopics.includes(reason), 'Pilih jenis kendala.')
   if (buyer) {
-    check(reportReasons.includes(reason), 'Pilih alasan laporan.')
+    if (orderId) {
+      check(
+        await db.one(
+          "SELECT id FROM orders WHERE id=? AND customer=? AND shop=? AND scope=shop AND status IN ('Baru','Diproses')",
+          orderId,
+          buyer.id,
+          shop,
+        ),
+        'Pesanan aktif tidak ditemukan.',
+        404,
+      )
+    } else check(reportReasons.includes(reason), 'Pilih alasan laporan.')
     check(
       await db.one('SELECT id FROM shops WHERE id=? AND example=0 AND phone<>?', shop, buyer.phone),
       'Lapak tidak tersedia untuk dilaporkan.',
@@ -356,5 +381,6 @@ export async function reportShop(db, b, buyer, limit, ip, now, owner = null) {
     now,
   )
   check(added, 'Laporan kamu untuk lapak ini masih dalam pemeriksaan.', 409)
+  if (orderId) await db.run('INSERT INTO order_reports(ticket,order_id) VALUES(?,?)', id, orderId)
   return { ok: true, id }
 }

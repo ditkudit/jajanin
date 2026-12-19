@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { testApp } from './database.mjs'
 import assert from 'node:assert/strict'
 import { seedOperator } from './operator.mjs'
+import pkg from '../package.json' with { type: 'json' }
 const operator = seedOperator()
 const handle = await testApp({}, operator.initialize)
 const server = createServer(handle)
@@ -238,6 +239,21 @@ async function checkBrand(tagline) {
   assert.ok(box.width >= 90 && Math.abs(box.height / box.width - 172 / 612) < 0.01)
   assert.equal(await mark.locator('.wordmarkTagline').isVisible(), tagline)
 }
+async function checkChangelog(target, seller = false) {
+  await target.getByRole('button', { name: 'Changelog · v' + pkg.version }).click()
+  await p.waitForURL(url + (seller ? '/mitra' : '') + '/changelog')
+  await p.getByRole('heading', { name: 'Catatan rilis' }).waitFor()
+  const latest = p.locator('.releaseNote').first()
+  assert.equal(await latest.locator('strong').textContent(), 'v' + pkg.version)
+  assert.match(await latest.textContent(), seller ? /Kalkulator HPP/ : /keranjang/)
+  const first = p.locator('.releaseNote').last()
+  await first.locator('summary').click()
+  await first.locator('li').first().waitFor()
+  await p.reload()
+  await p.locator('.releaseNote[open]').waitFor()
+  await shot('changelog-' + (seller ? 'mitra' : 'buyer') + '-' + p.viewportSize().width)
+  await p.goBack()
+}
 async function checkFooter() {
   const footer = p.getByRole('contentinfo')
   await footer.scrollIntoViewIfNeeded()
@@ -321,6 +337,7 @@ try {
     )
   }
   await p.setViewportSize({ width: 390, height: 800 })
+  await checkChangelog(p.getByRole('contentinfo'))
   await p.locator('.location').click()
   assert.equal(await p.locator('.placeRow').filter({ hasText: 'Lampung' }).count(), 1)
   await shot('provinces')
@@ -474,7 +491,7 @@ try {
   await link('Tren lokal')
   await p.locator('.trendRow').first().waitFor()
   await shot('demo-trends')
-  for (const path of ['/', '/jasa', '/makanan', '/akun', '/favorit', '/pesanan']) {
+  for (const path of ['/', '/jasa', '/makanan', '/akun', '/favorit', '/pesanan', '/changelog']) {
     await p.goto(url + path)
     await p.waitForURL(url + '/mitra')
     assert.equal(await p.locator('.buyerShell').count(), 0)
@@ -625,6 +642,7 @@ try {
   await p.locator('.partnerTop .shopLogo').waitFor()
   await link('Pengaturan')
   await p.waitForURL(url + '/mitra/pengaturan')
+  await checkChangelog(p, true)
   await p.getByRole('button', { name: 'Cetak poster QR' }).waitFor()
   await p.getByText('Pembayaran langganan belum dibuka').waitFor()
   await click('Media sosial')
@@ -818,6 +836,7 @@ try {
   await secondTab.getByRole('button', { name: 'Keluar dari akun pembeli' }).waitFor()
   assert.equal(await secondTab.locator('.dashboard').count(), 0)
   await secondTab.close()
+  await checkChangelog(p.locator('.profilePage'))
   await click('Tiket laporan saya')
   await p.locator('.ticketStatus').filter({ hasText: 'Barang atau jasa terlarang' }).waitFor()
   assert.equal(await p.locator('.ticketStatus').count(), 1)

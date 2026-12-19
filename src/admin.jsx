@@ -26,6 +26,7 @@ const actions = {
   pause: 'Tangguhkan lapak',
   resume: 'Buka penangguhan',
   resolve: 'Jawab tiket',
+  refund: 'Catat pengembalian dana',
   create: 'Buat admin',
   rotate: 'Ganti akses admin',
   disable: 'Nonaktifkan admin',
@@ -121,6 +122,8 @@ function Login({ onLogin }) {
 function Detail({ row: r, close, save }) {
   const ref = useRef()
   const [action, setAction] = useState(resource === 'tickets' ? 'resolve' : '')
+  const [refund, setRefund] = useState(false)
+  const orderCode = r.order_id?.slice(0, 6).toUpperCase()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -140,6 +143,7 @@ function Detail({ row: r, close, save }) {
         paused: r.paused,
         id: r.id,
         action,
+        ...(refund ? { refund: r.order_id, paystate: r.paystate } : {}),
         ...Object.fromEntries(new FormData(e.currentTarget)),
       })
     } catch (err) {
@@ -173,6 +177,20 @@ function Detail({ row: r, close, save }) {
             {r.merchant ? 'Mitra' : 'Pembeli'} · {date(r.created)}
           </p>
           <h3>{r.reason}</h3>
+          {orderCode && (
+            <p>
+              #{orderCode} · {r.status} · {r.method} · Rp{r.total.toLocaleString('id-ID')} ·{' '}
+              {r.refunded
+                ? 'Pengembalian dana tercatat'
+                : {
+                    review: 'Sedang diperiksa',
+                    paid: 'Dana diterima',
+                    unpaid: 'Belum dibayar',
+                    retry: 'Perlu dicek ulang',
+                    cod: 'Bayar di tempat',
+                  }[r.paystate]}
+            </p>
+          )}
           <p className="note">{r.note || 'Tanpa catatan'}</p>
           <small>#{r.id}</small>
           <p>
@@ -217,16 +235,46 @@ function Detail({ row: r, close, save }) {
       {action && !r.resolved && (
         <form onSubmit={submit}>
           {action === 'resolve' ? (
-            <label>
-              Jawaban untuk pelapor
-              <textarea
-                name="reply"
-                required
-                minLength={5}
-                maxLength={500}
-                placeholder="Jelaskan hasil pemeriksaan dan langkah berikutnya. Hindari data pribadi."
-              />
-            </label>
+            <>
+              <label>
+                Jawaban untuk pelapor
+                <textarea
+                  name="reply"
+                  required
+                  minLength={5}
+                  maxLength={500}
+                  placeholder="Jelaskan hasil pemeriksaan dan langkah berikutnya. Hindari data pribadi."
+                />
+              </label>
+              {orderCode &&
+                ['Baru', 'Diproses'].includes(r.status) &&
+                ['review', 'paid'].includes(r.paystate) &&
+                r.method !== 'COD' && (
+                  <>
+                    <label className="refundCheck">
+                      <input
+                        type="checkbox"
+                        checked={refund}
+                        onChange={(e) => setRefund(e.target.checked)}
+                      />{' '}
+                      Saya sudah memeriksa bukti dan pembeli telah menerima pengembalian penuh.
+                    </label>
+                    {refund && (
+                      <label>
+                        Pesanan akan dibatalkan dan kedua pihak diberi tahu. Jajanin tidak mentransfer
+                        dana. Ketik {orderCode} untuk mencatat pengembalian.
+                        <input
+                          name="confirm"
+                          pattern={orderCode}
+                          required
+                          autoComplete="off"
+                          maxLength={6}
+                        />
+                      </label>
+                    )}
+                  </>
+                )}
+            </>
           ) : (
             <>
               <h3>{actions[action]}</h3>
@@ -248,8 +296,12 @@ function Detail({ row: r, close, save }) {
             </>
           )}
           {error && <p role="alert">{error}</p>}
-          <button disabled={busy} className={action === 'resolve' ? 'solid' : 'danger'}>
-            {action === 'resolve' ? 'Kirim jawaban & selesaikan' : 'Konfirmasi tindakan'}
+          <button disabled={busy} className={action === 'resolve' && !refund ? 'solid' : 'danger'}>
+            {refund
+              ? 'Catat pengembalian & batalkan pesanan'
+              : action === 'resolve'
+                ? 'Kirim jawaban & selesaikan'
+                : 'Konfirmasi tindakan'}
           </button>
         </form>
       )}

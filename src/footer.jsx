@@ -1,6 +1,7 @@
 import React from 'react'
 import { ArrowUp, ArrowUpRight } from 'lucide-react'
 import { Modal, Wordmark } from './common'
+import { ChangelogLink } from './changelog'
 
 const guides = {
   order: {
@@ -16,7 +17,8 @@ const guides = {
     title: 'Tentang peringkat',
     text: [
       'Jajanin mengurutkan lapak di wilayah dan kategori pilihanmu berdasarkan jumlah item terjual dalam 7 hari terakhir.',
-      'Hanya pesanan selesai yang dihitung. Satu pesanan berisi tiga porsi bakso dihitung sebagai tiga porsi terjual. Peringkat lapak menjumlahkan penjualan semua menu atau layanan yang masih tersedia.',
+      'Hanya pesanan lewat Jajanin yang selesai dan pembayarannya dikonfirmasi pelapak yang dihitung. Catatan manual dan pesanan dengan nomor WhatsApp lapak sendiri tidak ikut dihitung.',
+      'Tiga porsi bakso dihitung sebagai tiga item terjual. Peringkat menjumlahkan penjualan semua menu atau layanan yang masih tersedia.',
       'Pro berarti paket berlangganan aktif, termasuk masa coba dan bonus. Paket tidak menambah peringkat atau nilai ulasan. Lencana verifikasi usaha memerlukan pemeriksaan terpisah oleh admin.',
     ],
   },
@@ -67,7 +69,7 @@ function backToTop() {
   window.scrollTo({ top: 0, behavior: reduce ? 'instant' : 'smooth' })
 }
 
-export function BuyerFooter({ onGuide, support }) {
+export function BuyerFooter({ onGuide, support, go }) {
   return (
     <footer className="buyerFooter">
       <div className="container">
@@ -80,6 +82,7 @@ export function BuyerFooter({ onGuide, support }) {
             <h2>Panduan</h2>
             <button onClick={() => onGuide('order')}>{guides.order.title}</button>
             <button onClick={() => onGuide('ranking')}>{guides.ranking.title}</button>
+            <ChangelogLink go={go} footer />
             {support && <a href={'mailto:' + support}>Pengaduan · {support}</a>}
             <a
               href="https://www.kemendag.go.id/s/pengaduankemendag2026"

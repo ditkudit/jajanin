@@ -300,7 +300,7 @@ export function Order({ order, shop, children, confirmation, openShop }) {
               </button>
             </>
           ) : (
-            order.name
+            order.shopName || order.name
           )}
         </h3>
         <span className={'status ' + order.status}>{order.status}</span>
@@ -322,7 +322,7 @@ export function Order({ order, shop, children, confirmation, openShop }) {
       {order.note && <p>“{order.note}”</p>}
       {order.cancel_reason && (
         <div className="cancelReason">
-          <b>{shop ? 'Alasan pembatalanmu' : 'Dibatalkan oleh pembeli'}</b>
+          <b>{openShop ? 'Alasan pembatalanmu' : 'Dibatalkan oleh pembeli'}</b>
           <p>{order.cancel_reason}</p>
         </div>
       )}

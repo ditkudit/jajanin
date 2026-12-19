@@ -10,6 +10,7 @@ const kinds = {
   buyer_cancel: ['Pembeli membatalkan pesanan', CircleX],
   review: ['Periksa pembayaran', Wallet],
   paid: ['Pembayaran diterima', CircleCheck],
+  refunded: ['Admin mencatat dana telah dikembalikan', CircleCheck],
   retry: ['Pembayaran perlu dicek ulang', Wallet],
   Diproses: ['Pesanan sedang diproses', Clock],
   Selesai: ['Pesanan selesai', CircleCheck],

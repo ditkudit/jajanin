@@ -13,6 +13,7 @@ import {
 } from './checkout'
 import {
   Account,
+  SupportTickets,
   BuyerForm,
   SwitchRole,
   Contact,
@@ -67,6 +68,7 @@ import {
 import {
   cancelReasons,
   orderBlock,
+  syncCart,
   validCancelDetail,
   categories,
   services,
@@ -78,6 +80,7 @@ import {
 } from './domain'
 import { ProductGrid } from './product-grid'
 import { BuyerFooter, Guide } from './footer'
+import { Changelog } from './changelog'
 import { Receipt, ReceiptButton } from './reports'
 import '@fontsource-variable/nunito'
 import '@fontsource-variable/plus-jakarta-sans'
@@ -234,6 +237,20 @@ function App() {
   })
   const channel = useChatEvents(data?.buyer?.id, refresh, modal)
   useEffect(() => {
+    if (!data || !cart) return
+    const next = syncCart(cart, data.products)
+    if (next === cart) return
+    const removed = Object.keys(cart.qty)
+      .filter((id) => !next?.qty[id])
+      .map((id) => cart.names[id])
+    setCart(next)
+    notify(
+      removed.slice(0, 2).join(', ') +
+        (removed.length > 2 ? ' dan item lainnya' : '') +
+        ' tidak tersedia lagi. Keranjang diperbarui.',
+    )
+  }, [data, cart])
+  useEffect(() => {
     if (!data) return
     const link = new URL(location.href)
     const id = link.searchParams.get('lapak')
@@ -250,11 +267,15 @@ function App() {
     return watchSession(refresh)
   }, [])
   useEffect(() => {
-    const id = setInterval(() => {
-      if (!modal) refresh(true).catch(() => {})
-    }, 15000)
-    return () => clearInterval(id)
-  }, [modal])
+    if (modal && !['order', 'payment'].includes(modal.type)) return
+    const poll = () => refresh(true).catch(() => {})
+    const id = setInterval(poll, 15000)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [modal?.type])
   function clear() {
     setTerm('')
     setCat('')
@@ -435,6 +456,7 @@ function App() {
         </div>
       </header>
       <main className="container">
+        {page === 'Catatan rilis' && <Changelog go={go} buyer={data.buyer} />}
         {explore && (
           <>
             <div className="startHead">
@@ -752,11 +774,19 @@ function App() {
                       confirmation={
                         <>
                           <CheckoutDetails order={o} shop={shop} show={show} />
-                          {o.code && shop && <BuyerCode order={o} shop={shop} />}
+                          {o.code && <BuyerCode order={o} shop={shop} />}
                         </>
                       }
                     >
                       <div className="row wrap">
+                        {o.unavailable && ['Baru', 'Diproses'].includes(o.status) && (
+                          <button
+                            className="secondary small"
+                            onClick={() => show({ type: 'support', order: o })}
+                          >
+                            Bantuan pesanan
+                          </button>
+                        )}
                         {data.buyer && o.status === 'Baru' && canCancel(o) && (
                           <button className="link" onClick={() => show({ type: 'cancel', order: o })}>
                             Batalkan
@@ -815,7 +845,7 @@ function App() {
           <Account buyer={data.buyer} done={refresh} go={go} support={data.support} />
         )}
       </main>
-      <BuyerFooter support={data.support} onGuide={(topic) => show({ type: 'guide', topic })} />
+      <BuyerFooter go={go} support={data.support} onGuide={(topic) => show({ type: 'guide', topic })} />
       {modal?.type === 'review' && (
         <ReviewForm
           {...modal}
@@ -830,9 +860,13 @@ function App() {
       {modal?.type === 'guide' && (
         <Guide topic={modal.topic} demo={local.some((shop) => shop.example)} close={close} />
       )}
+      {modal?.type === 'support' && (
+        <SupportTickets order={modal.order} support={data.support} close={close} />
+      )}
       {modal?.type === 'payment' && (
         <PaymentDialog
           id={modal.id}
+          order={data.orders.find((o) => o.id === modal.id)}
           close={close}
           after={async (text) => {
             close()
@@ -853,7 +887,7 @@ function App() {
         <Conversation
           channel={channel}
           side="buyer"
-          partner={modal.shop?.name || 'Lapak'}
+          partner={modal.shop?.name || modal.order.shopName || 'Lapak'}
           order={modal.order}
           close={() => {
             close()
@@ -940,7 +974,7 @@ function CancelOrder({ order, shop, close, refresh }) {
       <form className="stack" onSubmit={submit}>
         <div className="spread decisionSummary">
           <div>
-            <b>{shop?.name}</b>
+            <b>{shop?.name || order.shopName}</b>
             <p>#{order.id.slice(0, 6).toUpperCase()}</p>
           </div>
           <strong>{price(total(order.items))}</strong>
@@ -1108,7 +1142,7 @@ function Filter({ filters, local, apply, close, setPosition }) {
 }
 
 function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
-  const { shop } = modal
+  const shop = getShop(data, modal.shop.id)
   const submit = useOrderSubmit('buy', data.buyer?.id)
   const [qty, set] = useState(modal.qty)
   const [review, setReview] = useState(false)
@@ -1121,11 +1155,44 @@ function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
     address: '',
   })
   const [paying, setPaying] = useState(false)
-  const products = storeItems(data, shop)
+  const products = shop ? storeItems(data, shop) : []
   const items = pick(products, qty)
+  const previous = useRef(data.products)
+  const [change, setChange] = useState('')
+  useLayoutEffect(() => {
+    if (!shop || data.products === previous.current) return
+    const changed = previous.current.filter(
+      (p) =>
+        qty[p.id] > 0 &&
+        !products.some((item) => item.id === p.id && item.price === p.price && item.name === p.name),
+    )
+    previous.current = data.products
+    if (!changed.length) return
+    setChange(
+      'Stok atau harga berubah untuk ' +
+        changed.map((p) => p.name).join(', ') +
+        '. Periksa pilihanmu lagi.',
+    )
+    set(Object.fromEntries(items.map((i) => [i.id, i.qty])))
+    setReview(false)
+    setPaying(false)
+    setConfirming(false)
+    setCheckout((c) => ({ ...c, fix: null }))
+  }, [data.products, shop, qty])
+  if (!shop)
+    return (
+      <Modal title="Lapak tidak tersedia" close={close}>
+        <p>Lapak ini belum bisa menerima pesanan. Jangan kirim pembayaran.</p>
+      </Modal>
+    )
   const other = cart && cart.shop !== shop.id
   const save = () => {
-    if (items.length) setCart({ shop: shop.id, qty })
+    if (items.length)
+      setCart({
+        shop: shop.id,
+        qty: Object.fromEntries(items.map((i) => [i.id, i.qty])),
+        names: Object.fromEntries(items.map((i) => [i.id, i.name])),
+      })
     else if (!other) setCart(null)
     close()
   }
@@ -1140,7 +1207,7 @@ function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
         <b>{blocked}</b>
         {(here.length ? here : active).map((o) => (
           <p key={o.id}>
-            {getShop(data, o.shop)?.name} · #{o.id.slice(0, 6).toUpperCase()} · {o.status}
+            {getShop(data, o.shop)?.name || o.shopName} · #{o.id.slice(0, 6).toUpperCase()} · {o.status}
           </p>
         ))}
       </div>
@@ -1267,6 +1334,11 @@ function Shop({ data, modal, cart, setCart, close, done, refresh, seeOrders }) {
       ) : (
         <>
           {notice}
+          {change && (
+            <p className="notice" role="status">
+              {change}
+            </p>
+          )}
           <p className="hint top">{shop.kind === 'Jasa' ? 'Daftar layanan' : 'Daftar menu'}</p>
           <Quantities {...{ products, qty }} setQty={set} />
           {other && !blocked && (
@@ -1305,7 +1377,7 @@ function ConfirmOrder({ shop, items, note, back, done, checkout, refresh, submit
         ticket: fix?.ticket,
         address: fulfillment === 'delivery' ? address : undefined,
       }).catch(async (err) => {
-        if (err.status === 409) await refresh().catch(() => {})
+        if ([400, 403, 409].includes(err.status)) await refresh().catch(() => {})
         throw err
       })
       await done(!shop.example && method !== 'COD' ? id : null, replayed)

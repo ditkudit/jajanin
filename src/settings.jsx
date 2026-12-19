@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { ChangelogLink } from './changelog'
 import { createPortal } from 'react-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import {
@@ -187,6 +188,7 @@ export function Settings({ shop, plan, go, show, modal, close, after, notify, su
     return (
       <div className="panel stack">
         <h2>Pengaturan demo</h2>
+        <ChangelogLink go={go} seller />
         <p>Daftar lapak sendiri untuk mengatur profil, pembayaran, QR lapak dan langganan.</p>
       </div>
     )
@@ -265,6 +267,7 @@ export function Settings({ shop, plan, go, show, modal, close, after, notify, su
           <button data-guide="support" className="secondary" onClick={() => show({ type: 'tickets' })}>
             Bantuan & tiket <ChevronRight size={16} />
           </button>
+          <ChangelogLink go={go} seller />
           {support && (
             <a className="link" href={'mailto:' + support}>
               {support}
@@ -319,8 +322,9 @@ export function Trends({ shop }) {
             {shop.kind} terlaris di {shop.city}
           </h3>
           <p>
-            {shop.example ? 'Simulasi · ' : ''}7 hari terakhir · Jumlah item aktif yang terjual dari
-            pesanan selesai.
+            {shop.example
+              ? 'Simulasi · 7 hari terakhir'
+              : '7 hari terakhir · Item aktif dari pesanan Jajanin yang selesai dan pembayarannya dikonfirmasi lapak. Catatan kasir dan pesanan dengan nomor lapak sendiri hanya masuk laporan pribadi.'}
           </p>
         </div>
         {error}
