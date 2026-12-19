@@ -9,12 +9,15 @@ import {
 } from 'node:crypto'
 import { promisify } from 'node:util'
 import { check } from './market.js'
+import { accessFor, audit, hashToken, users, userTables } from './admin-users.js'
+import { validGrants } from './admin-policy.js'
 
 export const adminTables = [
   'CREATE TABLE IF NOT EXISTS operators(login TEXT PRIMARY KEY, sealed TEXT NOT NULL, last_step BIGINT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS operator_sessions(digest TEXT PRIMARY KEY, login TEXT NOT NULL UNIQUE REFERENCES operators(login) ON DELETE CASCADE, expires BIGINT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS operator_log(id TEXT PRIMARY KEY, login TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, reason TEXT NOT NULL, created BIGINT NOT NULL)',
   'CREATE INDEX IF NOT EXISTS operator_recent ON operator_log(created DESC)',
+  ...userTables,
 ]
 const derive = promisify(scrypt)
 const key = (password, salt) =>
@@ -40,7 +43,7 @@ export function matchStep(secret, code, now) {
   return match
 }
 
-// A randomly generated password protects the authenticator seed even in backups.
+// The user's password protects the authenticator seed even in backups.
 // The authenticated ciphertext also acts as the password verifier.
 export async function seal(login, password, secret) {
   const salt = randomBytes(16),
@@ -86,6 +89,17 @@ export function adminAuth(database, limit, secure) {
       403,
     )
     const sid = req.headers.cookie?.match(/(?:^|; *)jajan_admin=([a-f0-9]{64})(?:;|$)/)?.[1]
+    if (route === 'POST /api/admin/enroll' || route === 'POST /api/admin/activate') {
+      limit('operator-enroll:' + ip, 12, 300000)
+      limit('operator-enroll', 60, 60000)
+      check(pending < 2, 'Coba lagi sebentar.', 429)
+      pending++
+      try {
+        return { data: await enroll(database, route, b, limit) }
+      } finally {
+        pending--
+      }
+    }
     if (route === 'POST /api/admin/login') {
       limit('operator-login:' + ip, 6, 300000)
       limit('operator-login', 36, 60000)
@@ -111,7 +125,7 @@ export function adminAuth(database, limit, secure) {
         check(secret && step >= 0, error, 401)
         const next = randomBytes(32).toString('hex')
         const expires = now + lifetime * 1000
-        await database.transaction(async (db) => {
+        const access = await database.transaction(async (db) => {
           check(
             await db.run(
               'UPDATE operators SET last_step=? WHERE login=? AND sealed=? AND last_step<?',
@@ -123,6 +137,8 @@ export function adminAuth(database, limit, secure) {
             error,
             401,
           )
+          const grants = await accessFor(db, login)
+          check(grants, 'Akun belum diberi izin atau telah dinonaktifkan. Hubungi superuser.', 403)
           await db.run('DELETE FROM operator_sessions WHERE login=? OR expires<=?', login, now)
           await db.run(
             'INSERT INTO operator_sessions(digest,login,expires) VALUES(?,?,?)',
@@ -130,8 +146,9 @@ export function adminAuth(database, limit, secure) {
             login,
             expires,
           )
+          return grants
         })
-        return { cookie: cookie(next), data: { login, expires } }
+        return { cookie: cookie(next), data: { login, expires, ...access } }
       } finally {
         pending--
       }
@@ -147,18 +164,127 @@ export function adminAuth(database, limit, secure) {
     check(sid, message, 401)
     return {
       data: await database.transaction(async (db) => {
+        // Use the same lock order as login and permission changes. Re-read the session after waiting.
+        const account = await db.one(
+          'SELECT login,sealed FROM operators WHERE login=(SELECT login FROM operator_sessions WHERE digest=? AND expires>?)' +
+            db.lock,
+          digest(sid),
+          Date.now(),
+        )
+        check(account, message, 401)
         const session = await db.one(
           'SELECT login,expires FROM operator_sessions WHERE digest=? AND expires>?' + db.lock,
           digest(sid),
           Date.now(),
         )
-        check(session, message, 401)
-        if (route === 'GET /api/admin/session') return session
+        check(session && session.login === account.login, message, 401)
+        const grants = await accessFor(db, session.login)
+        check(grants, message, 401)
+        const actor = { ...session, ...grants }
+        if (route === 'GET /api/admin/session') return actor
         if (req.method === 'POST')
           check(b.operator === session.login, 'Sesi admin berubah. Masuk lagi.', 401)
         limit('operator:' + session.login, 100)
-        return work(db, session.login)
+        if (route === 'POST /api/admin/users' || route === 'GET /api/admin/users') {
+          check(actor.superuser, 'Hanya superuser yang bisa mengelola admin.', 403)
+          if (req.method === 'POST') {
+            limit('operator-management:' + session.login, 20, 300000)
+            check(
+              typeof b.password === 'string' &&
+                b.password.length <= 128 &&
+                (await unlock(session.login, b.password, account.sealed)),
+              'Kata sandi superuser tidak sesuai.',
+              403,
+            )
+            check(session.expires > Date.now(), message, 401)
+          }
+          return users(db, actor, route, b, new URL(req.url, 'http://localhost').searchParams)
+        }
+        return work(db, actor)
       }),
     }
   }
+}
+
+export function base32(secret) {
+  const bits = Array.from(secret, (n) => n.toString(2).padStart(8, '0')).join('')
+  return bits
+    .match(/.{5}/g)
+    .map((part) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[parseInt(part, 2)])
+    .join('')
+}
+
+async function enroll(database, route, b, limit) {
+  const invalid = 'Undangan tidak berlaku, sudah digunakan, atau kedaluwarsa.'
+  check(typeof b.token === 'string' && /^[a-f0-9]{64}$/.test(b.token), invalid, 410)
+  const hash = hashToken(b.token)
+  const invite = await database.transaction((db) =>
+    db.one(
+      'SELECT login,permissions,pending FROM operator_invites WHERE digest=? AND expires>?',
+      hash,
+      Date.now(),
+    ),
+  )
+  check(invite && validGrants(JSON.parse(invite.permissions)), invalid, 410)
+  const { login, pending } = invite
+  limit('operator-invite:' + hash, 10, 300000)
+  check(
+    typeof b.password === 'string' &&
+      b.password.trim().length >= 16 &&
+      b.password.length <= 128 &&
+      !b.password.toLowerCase().includes(login) &&
+      new Set(b.password).size >= 6,
+    'Gunakan kata sandi unik 16–128 karakter, tanpa nama akun dan dengan minimal enam karakter berbeda.',
+  )
+  if (route === 'POST /api/admin/enroll') {
+    const secret = randomBytes(20)
+    const encrypted = await seal(login, b.password, secret)
+    await database.transaction(async (db) => {
+      check(
+        await db.run(
+          'UPDATE operator_invites SET pending=? WHERE digest=? AND expires>?',
+          encrypted,
+          hash,
+          Date.now(),
+        ),
+        invalid,
+        410,
+      )
+    })
+    return { login, secret: base32(secret) }
+  }
+  check(pending, invalid, 410)
+  const secret = await unlock(login, b.password, pending)
+  const step = matchStep(secret || Buffer.alloc(20), b.code, Date.now())
+  check(secret && step >= 0, 'Kode autentikator tidak sesuai. Gunakan kode terbaru.')
+  return database.transaction(async (db) => {
+    check(
+      await db.run(
+        'DELETE FROM operator_invites WHERE digest=? AND pending=? AND expires>?',
+        hash,
+        pending,
+        Date.now(),
+      ),
+      invalid,
+      410,
+    )
+    check(
+      await db.run(
+        'INSERT INTO operators(login,sealed,last_step) VALUES(?,?,?) ON CONFLICT DO NOTHING',
+        login,
+        pending,
+        step,
+      ),
+      invalid,
+      410,
+    )
+    await db.run(
+      'INSERT INTO operator_access(login,superuser,permissions,revision) VALUES(?,0,?,?)',
+      login,
+      invite.permissions,
+      randomBytes(16).toString('hex'),
+    )
+    await audit(db, login, 'activate', login)
+    return { ok: true }
+  })
 }

@@ -249,6 +249,159 @@ dialog[open] {
   height: 18px;
   margin: 2px 0;
 }
+.teamIntro {
+  padding: 18px 20px;
+  border: 1px solid #cfe5dc;
+  background: #ecf6f0;
+  border-radius: 16px;
+  gap: 14px;
+}
+.teamIntro small {
+  max-width: 420px;
+  margin-top: 5px;
+}
+.userRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+div.userRow {
+  padding-right: 53px;
+}
+.userRow i {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 13px;
+  background: #edf5f2;
+  color: #135347;
+  flex-shrink: 0;
+}
+.userRow strong {
+  overflow-wrap: anywhere;
+}
+.userRow .pending {
+  background: #fff1db;
+  color: #805315;
+}
+.userRow .tag {
+  text-align: center;
+  max-width: 100px;
+}
+.userDialog {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+.userDialog .line h2 {
+  min-width: 0;
+  flex: 1;
+}
+.userDialog .line button {
+  padding: 8px;
+}
+.grantPicker,
+.inviteReady,
+.activation {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.grantPicker fieldset {
+  margin: 0;
+  border: 1px solid #d4dfda;
+  padding: 8px 14px;
+  border-radius: 14px;
+  min-width: 0;
+}
+.grantPicker legend {
+  font-size: 12px;
+  color: #5b726b;
+  font-weight: 700;
+  padding: 0 5px;
+}
+.grantPicker fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 5px 0;
+}
+.grantPicker fieldset .subGrant {
+  padding-left: 20px;
+  font-weight: 500;
+}
+.grantPicker input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  margin: 0;
+  accent-color: #135347;
+}
+.inviteReady input {
+  font-size: 13px;
+}
+.authQR {
+  justify-self: center;
+}
+.activation summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.activation code {
+  display: block;
+  padding: 12px;
+  background: #f1f6f3;
+  letter-spacing: 1px;
+  margin: 8px 0;
+}
+@media (max-width: 480px) {
+  .layout nav a {
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    min-width: 0;
+  }
+  .layout nav a svg {
+    width: 17px;
+    height: 17px;
+  }
+  .userRow {
+    gap: 8px;
+  }
+  div.userRow {
+    padding-right: 37px;
+  }
+  .userRow i {
+    display: none;
+  }
+  .userRow .tag {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .userDialog {
+    padding: 16px;
+    gap: 12px;
+    max-height: 96dvh;
+  }
+  .userDialog form,
+  .userDialog .grantPicker {
+    gap: 10px;
+  }
+  .userDialog .grantPicker fieldset label {
+    min-height: 33px;
+    padding: 4px 0;
+  }
+  .userDialog form > button[type='submit'] {
+    position: sticky;
+    bottom: 0;
+    box-shadow: 0 10px 0 10px white;
+  }
+  .teamIntro button {
+    width: 100%;
+  }
+}
 dialog::backdrop {
   background: #122e2c80;
 }

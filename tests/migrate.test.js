@@ -124,6 +124,8 @@ test(
       shop_reports: 1,
       order_reports: 1,
       operators: 0,
+      operator_access: 0,
+      operator_invites: 0,
       operator_sessions: 0,
       operator_log: 0,
       sale_costs: 0,

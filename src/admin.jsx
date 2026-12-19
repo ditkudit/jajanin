@@ -9,18 +9,26 @@ import {
   Search,
   ChevronRight,
   ShieldCheck,
+  Users,
+  UserPlus,
   X,
 } from 'lucide-react'
 import '@fontsource-variable/plus-jakarta-sans'
 import './admin.css'
+import { allows } from '../server/admin-policy.js'
+import { Activation, UserList, UserDialog } from './admin-users'
 
+const activating = location.pathname.replace(/\/$/, '') === '/admin/aktivasi'
+const activationToken = activating ? location.hash.slice(1) : ''
+if (activating) history.replaceState(null, '', '/admin/aktivasi')
 const pages = [
   ['/admin', 'Lapak', Store, 'shops', 'Nama lapak, kode atau kota'],
   ['/admin/tiket', 'Tiket', Tickets, 'tickets', 'Nomor tiket, lapak atau kategori'],
   ['/admin/aktivitas', 'Aktivitas', History, 'history', 'Akun admin atau kode lapak'],
+  ['/admin/pengguna', 'Admin', Users, 'users', 'Cari nama akun admin'],
 ]
 const page = pages.find(([link]) => location.pathname.replace(/\/$/, '') === link) || pages[0]
-const [, title, , resource, placeholder] = page
+const [, title] = page
 const actions = {
   revoke: 'Cabut Pro',
   pause: 'Tangguhkan lapak',
@@ -30,6 +38,12 @@ const actions = {
   create: 'Buat admin',
   rotate: 'Ganti akses admin',
   disable: 'Nonaktifkan admin',
+  promote: 'Tetapkan superuser',
+  enable: 'Aktifkan kembali admin',
+  access: 'Ubah izin admin',
+  invite: 'Undang admin',
+  activate: 'Aktivasi admin',
+  cancel: 'Batalkan undangan',
 }
 const date = (t) =>
   new Date(t).toLocaleString('id-ID', {
@@ -119,9 +133,11 @@ function Login({ onLogin }) {
   )
 }
 
-function Detail({ row: r, close, save }) {
+function Detail({ row: r, close, save, session, resource }) {
   const ref = useRef()
-  const [action, setAction] = useState(resource === 'tickets' ? 'resolve' : '')
+  const [action, setAction] = useState(
+    resource === 'tickets' && allows(session, 'reply') ? 'resolve' : '',
+  )
   const [refund, setRefund] = useState(false)
   const orderCode = r.order_id?.slice(0, 6).toUpperCase()
   const [error, setError] = useState('')
@@ -193,9 +209,11 @@ function Detail({ row: r, close, save }) {
           )}
           <p className="note">{r.note || 'Tanpa catatan'}</p>
           <small>#{r.id}</small>
-          <p>
-            <a href={'/admin?q=' + encodeURIComponent(r.code)}>Lihat status lapak →</a>
-          </p>
+          {allows(session, 'shops') && (
+            <p>
+              <a href={'/admin?q=' + encodeURIComponent(r.code)}>Lihat status lapak →</a>
+            </p>
+          )}
           {r.resolved && (
             <>
               <h3>Jawaban · {date(r.resolved)}</h3>
@@ -224,10 +242,14 @@ function Detail({ row: r, close, save }) {
           </p>
           {!action && (
             <div className="line">
-              {isPro(r) && <button onClick={() => setAction('revoke')}>Cabut Pro</button>}
-              <button onClick={() => setAction(r.paused ? 'resume' : 'pause')}>
-                {r.paused ? actions.resume : actions.pause}
-              </button>
+              {isPro(r) && allows(session, 'revoke') && (
+                <button onClick={() => setAction('revoke')}>Cabut Pro</button>
+              )}
+              {allows(session, 'moderate') && (
+                <button onClick={() => setAction(r.paused ? 'resume' : 'pause')}>
+                  {r.paused ? actions.resume : actions.pause}
+                </button>
+              )}
             </div>
           )}
         </>
@@ -246,7 +268,8 @@ function Detail({ row: r, close, save }) {
                   placeholder="Jelaskan hasil pemeriksaan dan langkah berikutnya. Hindari data pribadi."
                 />
               </label>
-              {orderCode &&
+              {allows(session, 'refund') &&
+                orderCode &&
                 ['Baru', 'Diproses'].includes(r.status) &&
                 ['review', 'paid'].includes(r.paystate) &&
                 r.method !== 'COD' && (
@@ -310,9 +333,18 @@ function Detail({ row: r, close, save }) {
 }
 
 function Panel({ session, leave }) {
+  const available = pages.filter((entry) => allows(session, entry[3]))
+  const [href, title, , resource, placeholder] = available.includes(page) ? page : available[0]
+  const team = resource === 'users'
+  useEffect(() => {
+    if (page[0] !== href) history.replaceState(null, '', href)
+    document.title = title + ' | Jajanin Admin'
+  }, [href])
   const tickets = resource === 'tickets',
-    history = resource === 'history'
-  const [q, search] = useState(new URLSearchParams(location.search).get('q') || '')
+    historyPage = resource === 'history'
+  const [q, search] = useState(
+    available.includes(page) ? new URLSearchParams(location.search).get('q') || '' : '',
+  )
   const [status, filter] = useState('open')
   const [offset, move] = useState(0)
   const [revision, refresh] = useState(0)
@@ -333,23 +365,33 @@ function Panel({ session, leave }) {
     return () => controller.abort()
   }, [offset, revision, q, status])
   async function save(path, body) {
+    let result
     try {
-      await api(path, { ...body, operator: session.login })
+      result = await api(path, { ...body, operator: session.login })
     } catch (e) {
       if (e.status === 401) leave()
       throw e
     }
-    inspect(null)
+    if (!result.token) inspect(null)
     move(0)
     refresh((v) => v + 1)
-    notice(path === 'resolve' ? 'Jawaban terkirim. Tiket sudah selesai.' : 'Status lapak diperbarui.')
+    notice(
+      team
+        ? result.token
+          ? 'Undangan dibuat.'
+          : 'Akses admin diperbarui.'
+        : path === 'resolve'
+          ? 'Jawaban terkirim. Tiket sudah selesai.'
+          : 'Status lapak diperbarui.',
+    )
+    return result
   }
   return (
     <div className="layout">
       <aside>
         {brand}
         <nav>
-          {pages.map(([href, name, Icon]) => (
+          {available.map(([href, name, Icon]) => (
             <a key={name} href={href} aria-current={name === title ? 'page' : undefined}>
               <Icon size={18} />
               {name}
@@ -373,11 +415,36 @@ function Panel({ session, leave }) {
       </aside>
       <main>
         <div className="line">
-          <h1>{title}</h1>
+          <h1>{team ? 'Kelola admin' : title}</h1>
           <small>
-            {session.login} · Sesi hingga {date(session.expires)}
+            {session.login} · {session.superuser ? 'Superuser' : 'Admin'} · Sesi hingga{' '}
+            {date(session.expires)}
           </small>
         </div>
+        {session.legacy && (
+          <p className="note">
+            Superuser belum dipilih. Pemilik dapat memilih akun lama lewat terminal VM untuk mulai
+            mengatur izin admin.
+          </p>
+        )}
+        {team && (
+          <div className="teamIntro line">
+            <div>
+              <h3>Tim Jajanin</h3>
+              <small>Atur izin per akun. Admin baru memasang kata sandi dan autentikator sendiri.</small>
+            </div>
+            <button
+              className="solid"
+              onClick={() => {
+                notice('')
+                inspect({})
+              }}
+            >
+              <UserPlus size={17} />
+              Tambah admin
+            </button>
+          </div>
+        )}
         <div className="tools">
           <form
             className="search"
@@ -414,7 +481,13 @@ function Panel({ session, leave }) {
               <option value="done">Selesai</option>
             </select>
           )}
-          <button onClick={() => refresh((v) => v + 1)} aria-label="Perbarui">
+          <button
+            onClick={() => {
+              notice('')
+              refresh((v) => v + 1)
+            }}
+            aria-label="Perbarui"
+          >
             <RefreshCw size={17} />
           </button>
         </div>
@@ -427,44 +500,48 @@ function Panel({ session, leave }) {
               {tickets && !q && status === 'open' ? 'Semua tiket sudah ditangani.' : 'Tidak ada hasil.'}
             </p>
           )}
-          {data?.rows.map((r) =>
-            history ? (
-              <article key={r.id}>
-                <strong>
-                  {actions[r.action]} · {r.target}
-                </strong>
-                <small>
-                  {r.login} · {date(r.created)}
-                </small>
-                {r.reason && <p>{r.reason}</p>}
-              </article>
-            ) : (
-              <button
-                className="record"
-                key={r.id || r.code}
-                onClick={() => {
-                  notice('')
-                  inspect(r)
-                }}
-              >
-                <span>
-                  <strong>{tickets ? r.reason : r.name}</strong>
-                  <small>{tickets ? r.name + ' · ' + date(r.created) : r.code + ' · ' + r.city}</small>
-                </span>
-                <b className={tickets || isPro(r) ? 'tag active' : 'tag'}>
-                  {tickets
-                    ? r.merchant
-                      ? 'Mitra'
-                      : 'Pembeli'
-                    : r.paused
-                      ? 'Ditangguhkan'
-                      : isPro(r)
-                        ? 'Pro'
-                        : 'Gratis'}
-                </b>
-                <ChevronRight size={17} />
-              </button>
-            ),
+          {team ? (
+            <UserList rows={data?.rows || []} inspect={inspect} />
+          ) : (
+            data?.rows.map((r) =>
+              historyPage ? (
+                <article key={r.id}>
+                  <strong>
+                    {actions[r.action]} · {r.target}
+                  </strong>
+                  <small>
+                    {r.login} · {date(r.created)}
+                  </small>
+                  {r.reason && <p>{r.reason}</p>}
+                </article>
+              ) : (
+                <button
+                  className="record"
+                  key={r.id || r.code}
+                  onClick={() => {
+                    notice('')
+                    inspect(r)
+                  }}
+                >
+                  <span>
+                    <strong>{tickets ? r.reason : r.name}</strong>
+                    <small>{tickets ? r.name + ' · ' + date(r.created) : r.code + ' · ' + r.city}</small>
+                  </span>
+                  <b className={tickets || isPro(r) ? 'tag active' : 'tag'}>
+                    {tickets
+                      ? r.merchant
+                        ? 'Mitra'
+                        : 'Pembeli'
+                      : r.paused
+                        ? 'Ditangguhkan'
+                        : isPro(r)
+                          ? 'Pro'
+                          : 'Gratis'}
+                  </b>
+                  <ChevronRight size={17} />
+                </button>
+              ),
+            )
           )}
         </section>
         {(offset > 0 || data?.more) && (
@@ -478,7 +555,18 @@ function Panel({ session, leave }) {
             </button>
           </div>
         )}
-        {detail && <Detail row={detail} close={() => inspect(null)} save={save} />}
+        {detail &&
+          (team ? (
+            <UserDialog row={detail} close={() => inspect(null)} save={save} />
+          ) : (
+            <Detail
+              row={detail}
+              close={() => inspect(null)}
+              save={save}
+              session={session}
+              resource={resource}
+            />
+          ))}
       </main>
     </div>
   )
@@ -510,7 +598,9 @@ function App() {
       }
     }
     document.addEventListener('visibilitychange', verify)
+    const poll = setInterval(verify, 30000)
     return () => {
+      clearInterval(poll)
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', verify)
     }
@@ -518,4 +608,6 @@ function App() {
   if (session === undefined) return null
   return session ? <Panel session={session} leave={() => set(null)} /> : <Login onLogin={set} />
 }
-createRoot(document.getElementById('root')).render(<App />)
+createRoot(document.getElementById('root')).render(
+  activating ? <Activation api={api} brand={brand} token={activationToken} /> : <App />,
+)

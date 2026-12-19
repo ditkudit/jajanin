@@ -81,17 +81,30 @@ Pelapak lama dan baru dapat membuka **Mitra → Jajanin Pro** di `/mitra/pro` da
 ### Panduan Mitra dan admin
 
 - Di **Pengaturan → Mulai panduan**, ikuti sorotan pembayaran dan layanan, QRIS, laporan, CSV, dan bantuan. Lapak tanpa item juga bisa memulai dari halaman Pesanan. Panduan dapat ditutup kapan saja tanpa menyimpan perubahan atau mengunduh laporan.
-- Portal admin terpisah di `/admin`. Aktifkan HTTPS dan `SECURE_COOKIE=1` di produksi. Tidak ada akun bawaan atau pendaftaran admin lewat web. Gunakan terminal VM privat tanpa rekaman dan satu akun per petugas. Ganti `nama-admin` dengan nama akun unik.
+- Portal admin terpisah di `/admin`. Aktifkan HTTPS dan `SECURE_COOKIE=1` di produksi. Gunakan satu akun per petugas. Tidak ada akun bawaan atau pendaftaran bebas. Superuser pertama hanya bisa ditetapkan dari terminal privat VM yang memakai database layanan.
+
+#### Memilih superuser dari akun lama
 
 ```sh
 cd ~/.local/share/jajanin-cd/current
-node --env-file="$HOME/jajanin/.env" server/operator.mjs create nama-admin
+node --env-file="$HOME/jajanin/.env" server/operator.mjs promote
 ```
 
-1. Simpan kata sandi acak di pengelola kata sandi. Masukkan kunci yang muncul secara manual ke aplikasi autentikator berbasis waktu, 6 digit, SHA-1, 30 detik. Ketik kode pertama di terminal. Akun hanya dibuat setelah kode cocok. Jangan kirim isi terminal kepada siapa pun.
-2. Tunggu kode berikutnya untuk masuk ke `/admin`. Sesi berlaku 30 menit dan login baru menggantikan sesi sebelumnya. Gunakan **Keluar** saat selesai. Jika perangkat hilang atau rahasia terpapar, jalankan perintah di atas dengan `rotate` sebagai pengganti `create` untuk mengganti kedua faktor, atau `disable` untuk mencabut akses. Keduanya mengakhiri sesi lama. Lindungi terminal VM dan cadangan database.
-3. **Lapak** menampilkan status perizinan, jumlah item, status QRIS, transfer, dan Pro. Sebelum menangguhkan, membuka penangguhan atau mencabut Pro, periksa bukti, masukkan alasan dan ketik ulang kode lapak. Pencabutan mengakhiri sisa masa aktif saat ini termasuk bonus, mempertahankan riwayat masa coba, dan tidak mengubah verifikasi usaha. Bonus baru tetap mengikuti aturan referral.
-4. Di `/admin/tiket`, cari nomor tiket, nama atau kode lapak, atau kategori. Baca kendala lalu kirim jawaban akhir setelah ditangani. Jawaban hanya muncul di akun pelapor. Gunakan **Perbarui** untuk memeriksa antrean. Belum ada pemberitahuan otomatis. Tindakan panel dan perubahan akun admin dicatat di `/admin/aktivitas`.
+Pilih nomor akun pemilik dan ketik nama akun persis untuk konfirmasi. Nama, kata sandi dan autentikator tidak berubah. Sampai langkah ini dilakukan, akun lama tetap mendapat akses operasional sebelumnya tanpa menu pengelolaan admin. Penetapan hanya bisa dilakukan sekali. Semua sesi admin berakhir dan akun lama lainnya memerlukan izin baru dari pemilik. Pembeli dan pelapak tidak ikut keluar.
+
+Untuk instalasi kosong saja, ganti `promote` dengan `create nama-admin` untuk membuat superuser. Simpan kata sandi acak dari terminal di pengelola kata sandi, lalu daftarkan kunci pada autentikator berbasis waktu, SHA-1, 6 digit, 30 detik. Masukkan kode pertama untuk verifikasi. Jangan bagikan isi terminal.
+
+#### Mengelola tim
+
+1. Masuk ke `/admin/pengguna` sebagai superuser. Pilih akun lama untuk menetapkan izin atau tekan **Tambah admin**. Pilih Bantuan, Moderasi, Langganan, Keuangan, Auditor atau sesuaikan izin. Periksa pilihan dan konfirmasi dengan kata sandi superuser. Hanya superuser yang dapat mengelola akun. Portal tidak dapat membuat superuser tambahan.
+2. Salin tautan sekali pakai dan berikan hanya kepada penerima lewat jalur privat yang tepercaya. Siapa pun yang memiliki tautan dapat mengaktifkan akun selama 30 menit. Jika hilang atau bocor, batalkan undangan lalu buat ulang. Penerima membuka tautan, membuat kata sandi unik minimal 16 karakter, memindai QR autentikator dan memasukkan kode. Gunakan kode berikutnya untuk masuk. Sesi berlaku 30 menit. Login baru menggantikan sesi lama. Mengubah izin atau menonaktifkan akun mengakhiri sesi akun itu.
+
+Untuk pemulihan dari terminal gunakan `rotate nama-admin` sebagai pengganti `promote`. Kedua faktor diganti, izin tetap sama dan sesi lama berakhir. Rotasi superuser membatalkan undangan yang masih terbuka. `disable nama-admin` mencabut akses akun biasa. Jangan kembali ke rilis sebelum v0.6.0 setelah memberi akses terbatas karena versi lama belum memeriksa izin. Lindungi terminal dan cadangan database.
+
+#### Tugas operasional
+
+1. **Lapak** menampilkan status perizinan, jumlah item, status QRIS, transfer, dan Pro. Sebelum menangguhkan, membuka penangguhan atau mencabut Pro, periksa bukti, masukkan alasan dan ketik ulang kode lapak. Pencabutan mengakhiri sisa masa aktif saat ini termasuk bonus, mempertahankan riwayat masa coba, dan tidak mengubah verifikasi usaha. Bonus baru tetap mengikuti aturan referral.
+2. Di `/admin/tiket`, cari nomor tiket, nama atau kode lapak, atau kategori. Baca kendala lalu kirim jawaban akhir setelah ditangani. Jawaban hanya muncul di akun pelapor. Gunakan **Perbarui** untuk memeriksa antrean. Belum ada pemberitahuan otomatis. Tindakan panel dan perubahan akun admin dicatat di `/admin/aktivitas`.
 
 ### Undangan dan verifikasi manual
 

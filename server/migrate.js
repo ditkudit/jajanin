@@ -41,6 +41,8 @@ const tables = [
   'shop_reports',
   'order_reports',
   'operators',
+  'operator_access',
+  'operator_invites',
   'operator_sessions',
   'operator_log',
   'sale_costs',

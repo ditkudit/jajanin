@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { testApp } from './database.mjs'
 import assert from 'node:assert/strict'
 import { seedOperator } from './operator.mjs'
+import { checkAdminTeam } from './admin-flow.mjs'
 import pkg from '../package.json' with { type: 'json' }
 const operator = seedOperator()
 const handle = await testApp({}, operator.initialize)
@@ -245,7 +246,9 @@ async function checkChangelog(target, seller = false) {
   await p.getByRole('heading', { name: 'Catatan rilis' }).waitFor()
   const latest = p.locator('.releaseNote').first()
   assert.equal(await latest.locator('strong').textContent(), 'v' + pkg.version)
-  assert.match(await latest.textContent(), seller ? /Kalkulator HPP/ : /keranjang/)
+  assert.match(await latest.textContent(), seller ? /langganan Pro/ : /tiket pembeli/)
+  const previous = p.locator('.releaseNote').filter({ hasText: 'v0.5.0' })
+  assert.match(await previous.textContent(), seller ? /Kalkulator HPP/ : /keranjang/)
   const first = p.locator('.releaseNote').last()
   await first.locator('summary').click()
   await first.locator('li').first().waitFor()
@@ -997,6 +1000,7 @@ try {
   await guest.getByLabel(/Ketik kode lapak/).fill(referral)
   await guest.getByRole('button', { name: 'Konfirmasi tindakan' }).click()
   await guest.getByText('Status lapak diperbarui.').waitFor()
+  await checkAdminTeam(browser, guest, url, credentials)
   await guest.getByRole('button', { name: 'Keluar' }).click()
   await guest.getByLabel('Kode autentikator').waitFor()
   await p.goto(url + '/mitra/pengaturan')

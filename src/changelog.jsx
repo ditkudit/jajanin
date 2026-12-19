@@ -6,6 +6,22 @@ import './changelog.css'
 const releaseDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'UTC' })
 const releases = [
   {
+    version: '0.6.0',
+    date: '2026-12-19',
+    buyer: {
+      title: 'Akses bantuan lebih terbatas',
+      improved: [
+        'Hanya petugas yang diberi izin yang bisa membaca atau menjawab tiket pembeli. Pencatatan pengembalian dana memerlukan izin tambahan.',
+      ],
+    },
+    seller: {
+      title: 'Pengelolaan lapak oleh tim bantuan',
+      improved: [
+        'Izin menjawab tiket, menangguhkan lapak, dan mencabut langganan Pro kini diatur terpisah. Kamu tetap bisa menghubungi tim lewat Pengaturan → Bantuan & tiket.',
+      ],
+    },
+  },
+  {
     version: '0.5.0',
     date: '2026-12-19',
     buyer: {

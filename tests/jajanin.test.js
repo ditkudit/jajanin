@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { seedOperator } from './operator.mjs'
+import { seedOperator, authenticatorCode } from './operator.mjs'
+import { promoteFirst, accessFor } from '../server/admin-users.js'
 import { totp } from '../server/admin-auth.js'
 import { createHmac } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -1374,6 +1375,140 @@ test('Lapak ditangguhkan menyembunyikan tujuan transfer, mempertahankan kode dan
   assert.equal((await seller('dashboard')).orders[0].paystate, 'refunded')
   assert.equal((await tool('history')).rows[0].action, 'refund')
   await buyer(read, undefined, 409)
+})
+
+test('Pemilik memilih satu admin lama lewat server tanpa mengganti kata sandi, TOTP atau membuka hak akun lain', async () => {
+  const raw = openSQLite(':memory:')
+  try {
+    const db = sqliteQueries(raw)
+    const seed = seedOperator()
+    await seed.initialize(raw)
+    raw.exec("DELETE FROM operator_access; INSERT INTO operators VALUES('staf','legacy',0)")
+    const before = db.one('SELECT * FROM operators WHERE login=?', 'penguji')
+    assert.equal((await accessFor(db, 'penguji')).superuser, false)
+    await assert.rejects(promoteFirst(db, 'hilang'), { status: 404 })
+    await promoteFirst(db, 'penguji')
+    assert.deepEqual(db.one('SELECT * FROM operators WHERE login=?', 'penguji'), before)
+    assert.equal(db.one('SELECT COUNT(*) AS n FROM operator_sessions').n, 0)
+    assert.equal((await accessFor(db, 'penguji')).superuser, true)
+    assert.equal(await accessFor(db, 'staf'), null)
+    await assert.rejects(promoteFirst(db, 'staf'), { status: 409 })
+    assert.equal(db.one('SELECT action FROM operator_log').action, 'promote')
+  } finally {
+    raw.close()
+  }
+})
+
+const adminClient =
+  (client) =>
+  (path, body, status = 200) =>
+    client('admin/' + path, body, status, { 'X-Jajanin-Admin': '1' })
+test('Undangan admin sekali pakai, izin per tindakan, perubahan izin dan akhir sesi staf', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const root = seedOperator(),
+    client = await setup(t, { DEMO: '0' }, root.initialize)
+  const admin = adminClient(client()),
+    staff = adminClient(client()),
+    visitor = adminClient(client())
+  const auth = root.credentials()
+  assert.equal((await admin('login', auth)).superuser, true)
+  const manage = (fields, status) =>
+    admin('users', { operator: auth.login, password: auth.password, ...fields }, status)
+  const login = 'rani',
+    password = 'Test panjang untuk staf 21!',
+    invite = { action: 'invite', login, permissions: ['tickets', 'reply'] }
+  await visitor('users', undefined, 401)
+  await manage({ ...invite, login: auth.login }, 403)
+  await manage({ ...invite, password: 'salah' }, 403)
+  await manage({ ...invite, permissions: ['users'] }, 400)
+  await manage({ ...invite, permissions: ['refund'] }, 400)
+  await manage({ ...invite, superuser: true }, 403)
+  const { token } = await manage(invite)
+  await manage(invite, 409)
+  const find = async () => (await admin('users?q=rani')).rows[0]
+  const issued = await find()
+  assert.equal(issued.status, 'invited')
+  assert.equal(issued.token, undefined)
+  await staff('enroll', { token, password: 'pendek' }, 400)
+  const { secret } = await staff('enroll', { token, password })
+  await staff('activate', { token, password, code: 'invalid' }, 400)
+  const activate = { token, password, code: authenticatorCode(secret) }
+  const responses = await Promise.all([
+    staff('activate', activate, null),
+    visitor('activate', activate, null),
+  ])
+  assert.deepEqual(responses.sort(), [200, 410])
+  await visitor('enroll', { token, password }, 410)
+  await staff('login', { login, password, code: activate.code }, 401)
+  const enter = async (status = 200) => {
+    now += 31000
+    return staff('login', { login, password, code: authenticatorCode(secret) }, status)
+  }
+  const actor = await enter()
+  assert.deepEqual(actor.permissions, ['tickets', 'reply'])
+  assert.equal(actor.superuser, false)
+  for (const page of ['shops', 'history', 'users']) await staff(page, undefined, 403)
+  await staff('users', { operator: login, login, action: 'access', permissions: ['shops'] }, 403)
+  await staff('shop', { operator: login, action: 'revoke' }, 403)
+  await staff('shop', { operator: login, action: 'pause' }, 403)
+  await staff('resolve', { operator: login, refund: 'o' }, 403)
+  const seller = client()
+  await seller('access', credentials)
+  await seller('appeal', { reason: 'Bug atau error', note: 'Butuh bantuan penggunaan aplikasi' })
+  const {
+    rows: [ticket],
+  } = await staff('tickets')
+  await staff('resolve', {
+    operator: login,
+    code: ticket.code,
+    id: ticket.id,
+    reply: 'Silakan lihat panduan.',
+  })
+  const revision = (await find()).revision
+  await manage({ login, action: 'access', revision, permissions: ['shops'] })
+  await staff('session', undefined, 401)
+  await manage({ login, action: 'disable', revision }, 409)
+  await enter()
+  await staff('tickets', undefined, 403)
+  await staff('shops')
+  await staff('shop', { operator: login, action: 'pause' }, 403)
+  await manage({ login, action: 'disable', revision: (await find()).revision })
+  await staff('shops', undefined, 401)
+  await enter(403)
+  await manage({ login, action: 'enable', revision: (await find()).revision })
+  assert.deepEqual((await enter()).permissions, ['shops'])
+  const log = await admin('history')
+  for (const action of ['invite', 'activate', 'access', 'disable', 'enable'])
+    assert.ok(log.rows.some((r) => r.action === action))
+  const publicData = JSON.stringify([await admin('users'), log])
+  for (const sensitive of [token, secret, password, auth.password, 'pending', 'sealed', 'digest'])
+    assert.ok(!publicData.includes(sensitive))
+})
+
+test('Pembatalan dan kedaluwarsa undangan admin berlaku sampai langkah terakhir aktivasi', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const root = seedOperator(),
+    client = await setup(t, { DEMO: '0' }, root.initialize)
+  const admin = adminClient(client()),
+    recipient = adminClient(client()),
+    auth = root.credentials()
+  await admin('login', auth)
+  const login = 'admin-baru',
+    password = 'test-activation-permissions-1!'
+  const manage = (fields) =>
+    admin('users', { operator: auth.login, password: auth.password, login, ...fields })
+  const invite = () => manage({ action: 'invite', permissions: ['history'] })
+  const first = await invite()
+  const { secret } = await recipient('enroll', { token: first.token, password })
+  const row = (await admin('users?q=baru')).rows[0]
+  await manage({ action: 'cancel', revision: row.revision })
+  await recipient('activate', { token: first.token, password, code: authenticatorCode(secret) }, 410)
+  const next = await invite()
+  assert.notEqual(next.token, first.token)
+  now = next.expires + 1
+  await recipient('enroll', { token: next.token, password }, 410)
 })
 
 test('Admin terpisah, TOTP sekali pakai, tiket, penangguhan dan pencabutan Pro tercatat', async (t) => {
