@@ -9,7 +9,7 @@ import {
   orderJoin,
 } from './checkout.js'
 import { check, str, num, profile, publicShop, authenticate, limiter, chat } from './market.js'
-import { localTrends, saveSocial } from './shop.js'
+import { localTrends, rankedSale, saveSocial } from './shop.js'
 import {
   initializePermits,
   reportShop,
@@ -47,6 +47,7 @@ import { createHash, randomBytes, randomUUID, randomInt } from 'node:crypto'
 import { adminAuth } from './admin-auth.js'
 import { adminTools } from './admin.js'
 import { seed } from './seed.js'
+import pkg from '../package.json' with { type: 'json' }
 import { signed, ingest } from './webhook.js'
 import {
   cancelReasons,
@@ -281,7 +282,7 @@ export async function openApp(file, env = process.env, schema) {
       check(b && typeof b === 'object' && !Array.isArray(b))
       if (get && pathname === '/api/health') {
         await database.transaction((db) => db.one('SELECT 1 FROM shops LIMIT 1'))
-        return send({ ok: true, database: database.driver })
+        return send({ ok: true, database: database.driver, version: pkg.version })
       }
       const changes = new Set()
       if (pathname.startsWith('/api/admin/')) {
@@ -524,7 +525,11 @@ export async function openApp(file, env = process.env, schema) {
                 : ['catalog', 'buyer:' + buyer?.id]
           const expiry =
             pathname === '/api/state'
-              ? await one('SELECT MIN(ends) AS ends FROM memberships WHERE ends>?', now)
+              ? await one(
+                  'SELECT MIN(ends) AS ends FROM (SELECT ends FROM memberships WHERE ends>? UNION ALL SELECT deadline AS ends FROM shop_permits WHERE cleared IS NULL AND paused IS NULL AND deadline>?) expiries',
+                  now,
+                  now,
+                )
               : await one('SELECT ends FROM memberships WHERE shop=? AND ends>?', owner.id, now)
           revision = versions.read(route + '@' + (expiry?.ends || 0), session ? sid : '', keys, now)
           if (searchParams.get('since') === revision) return { unchanged: true }
@@ -554,7 +559,14 @@ export async function openApp(file, env = process.env, schema) {
             for (const item of JSON.parse(row.items))
               sold.set(item.id, (sold.get(item.id) || 0) + item.qty)
           }
-          const products = (await productsFor(db, owner.id))
+          const products = (
+            await productsFor(
+              db,
+              owner.id,
+              catalogFields +
+                ',COALESCE((SELECT revision FROM stock_versions WHERE product=products.id),0) AS stock_version',
+            )
+          )
             .map((p) => ({ ...p, sold: p.base + (sold.get(p.id) || 0) }))
             .sort((a, b) => b.sold - a.sold)
           if (!owner.example) {
@@ -568,26 +580,27 @@ export async function openApp(file, env = process.env, schema) {
             'SELECT ' + publicShop + ' FROM shops WHERE example=0 OR ?=1',
             env.DEMO === '0' ? 0 : 1,
           )
-          const visibleShops = new Set(shops.map((s) => s.id))
+          const byShop = new Map(shops.map((s) => [s.id, s]))
           const sales = {}
           for (const row of await all(
-            'SELECT items FROM orders WHERE finished>=? AND (scope=shop OR scope=shop||?)',
+            `SELECT o.items FROM orders o JOIN shops s ON s.id=o.shop WHERE o.finished>=? AND ((${rankedSale}) OR (s.example=1 AND o.status='Selesai' AND o.scope=o.shop||?))`,
             now - 7 * day,
             '@' + visitor,
           )) {
             for (const { id, qty } of JSON.parse(row.items)) sales[id] = (sales[id] || 0) + qty
           }
           const products = (await all('SELECT ' + catalogFields + ' FROM products WHERE available=1'))
-            .filter((p) => visibleShops.has(p.shop))
+            .filter((p) => byShop.has(p.shop))
             .map(({ base, keywords, ...p }) => ({
               ...withPhoto(p),
               aliases: keywords.split(','),
-              sold: base + (sales[p.id] || 0),
+              sold: (byShop.get(p.shop).example ? base : 0) + (sales[p.id] || 0),
             }))
             .sort((a, b) => b.sold - a.sold)
 
           await decorate(db, shops, products)
           const visible = await applySafety(db, shops, products)
+          const listed = new Set(visible.shops.map((s) => s.id))
           const orders = buyer
             ? (
                 await all(
@@ -599,6 +612,14 @@ export async function openApp(file, env = process.env, schema) {
                 )
               ).map(parseOrder)
             : []
+          // A delisted shop is still identifiable on its buyer's orders, without public contact details.
+          for (const order of orders) {
+            if (listed.has(order.shop)) continue
+            const shop = byShop.get(order.shop)
+            order.unavailable = true
+            order.shopName = shop?.name || 'Lapak tidak tersedia'
+            order.shopKind = shop?.kind
+          }
           const favorites = buyer
             ? (
                 await all(
@@ -989,6 +1010,7 @@ export async function openApp(file, env = process.env, schema) {
         }
         if (route === 'POST /api/product') {
           check(!owner.example, 'Daftarkan lapak sendiri untuk mengelola menu.')
+          check(b.toggle === undefined, 'Muat ulang halaman untuk memperbarui stok.', 409)
           if (!b.id && !(await member(db, owner)).active)
             check(
               (await one('SELECT COUNT(*) AS n FROM products WHERE shop=?', owner.id)).n <
@@ -996,21 +1018,31 @@ export async function openApp(file, env = process.env, schema) {
               'Paket Gratis memuat 15 item. Aktifkan Pro untuk menambah item.',
               403,
             )
-          if (b.toggle) {
+          if (b.available !== undefined) {
+            check(typeof b.available === 'boolean', 'Pilih status ketersediaan.')
             const item = await one(
               'SELECT available,name,description,keywords,unit,duration,(SELECT bundle FROM product_details WHERE product=products.id) AS bundle FROM products WHERE id=? AND shop=?',
               str(b.id, 64),
               owner.id,
             )
-            if (item && !item.available) validate(listingRisk(item))
+            check(item, 'Produk tidak ditemukan.', 404)
+            if (Boolean(item.available) === b.available) return { ok: true }
+            const current = await one('SELECT revision FROM stock_versions WHERE product=?', b.id)
             check(
-              await run(
-                'UPDATE products SET available=1-available WHERE id=? AND shop=?',
-                str(b.id, 64),
-                owner.id,
-              ),
-              'Produk tidak ditemukan.',
-              404,
+              b.stock_version === (current?.revision || 0),
+              'Stok sudah berubah. Periksa lagi sebelum mengubahnya.',
+              409,
+            )
+            if (b.available) validate(listingRisk(item))
+            await run(
+              'UPDATE products SET available=? WHERE id=? AND shop=?',
+              b.available ? 1 : 0,
+              str(b.id, 64),
+              owner.id,
+            )
+            await run(
+              'INSERT INTO stock_versions(product,revision) VALUES(?,1) ON CONFLICT(product) DO UPDATE SET revision=stock_versions.revision+1',
+              b.id,
             )
           } else {
             const photo = b.id && b.photo === undefined ? null : b.photo ? image(b.photo) : ''

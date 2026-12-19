@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { check, str, num } from './market.js'
+import { notify } from './notifications.js'
+import { total } from '../src/domain.js'
 
 const shopFields = 's.name,s.city,s.area,s.kind,m.code,m.ends,m.trial,p.deadline,p.cleared,p.paused'
 const shops = ' FROM shops s JOIN memberships m ON m.shop=s.id JOIN shop_permits p ON p.shop=s.id '
@@ -31,8 +33,8 @@ export async function adminTools({ db, login, route, b, searchParams, changes })
       )
     if (route === 'GET /api/admin/tickets') {
       const done = searchParams.get('status') === 'done'
-      return list(
-        'SELECT r.id,r.reason,r.note,r.created,r.resolved,r.reply,s.name,s.city,m.code,CAST(r.buyer IS NULL AS INTEGER) AS merchant FROM shop_reports r JOIN shops s ON s.id=r.shop JOIN memberships m ON m.shop=s.id WHERE r.resolved IS ' +
+      const result = await list(
+        'SELECT r.id,r.reason,r.note,r.created,r.resolved,r.reply,s.name,s.city,m.code,CAST(r.buyer IS NULL AS INTEGER) AS merchant,t.order_id,t.refunded,o.status,o.items,c.method,c.paystate FROM shop_reports r JOIN shops s ON s.id=r.shop JOIN memberships m ON m.shop=s.id LEFT JOIN order_reports t ON t.ticket=r.id LEFT JOIN orders o ON o.id=t.order_id LEFT JOIN order_checkout c ON c.orderId=o.id WHERE r.resolved IS ' +
           (done ? 'NOT ' : '') +
           'NULL AND (lower(s.name) LIKE ? OR lower(r.reason) LIKE ? OR lower(r.id) LIKE ? OR lower(m.code) LIKE ?) ORDER BY ' +
           (done ? 'r.resolved DESC' : 'r.created') +
@@ -42,6 +44,10 @@ export async function adminTools({ db, login, route, b, searchParams, changes })
         q,
         q,
       )
+      result.rows = result.rows.map(({ items, ...row }) =>
+        items ? { ...row, total: total(JSON.parse(items)) } : row,
+      )
+      return result
     }
     if (route === 'GET /api/admin/history')
       return list(
@@ -77,6 +83,41 @@ export async function adminTools({ db, login, route, b, searchParams, changes })
     )
     action = 'resolve'
     reason = id
+    // Record only a completed, externally verified refund. This never moves money.
+    if (b.refund) {
+      const order = await db.one(
+        'SELECT o.id,o.customer,o.status FROM orders o JOIN order_reports t ON t.order_id=o.id JOIN shop_reports r ON r.id=t.ticket WHERE t.ticket=? AND o.shop=? AND o.customer=r.buyer AND o.scope=o.shop' +
+          db.lock,
+        id,
+        shop.id,
+      )
+      check(
+        order &&
+          ['Baru', 'Diproses'].includes(order.status) &&
+          b.refund === order.id &&
+          b.confirm === order.id.slice(0, 6).toUpperCase(),
+        stale,
+        409,
+      )
+      check(
+        ['paid', 'review'].includes(b.paystate) &&
+          (await db.run(
+            "UPDATE order_checkout SET paystate='refunded',address=NULL,lat=NULL,lng=NULL,proof=NULL,destination=NULL WHERE orderId=? AND paystate=? AND method<>'COD'",
+            order.id,
+            b.paystate,
+          )),
+        stale,
+        409,
+      )
+      await db.run("UPDATE orders SET status='Batal' WHERE id=?", order.id)
+      await db.run('DELETE FROM confirmations WHERE orderId=?', order.id)
+      await db.run('UPDATE order_reports SET refunded=? WHERE ticket=?', now, id)
+      changes.add('buyer:' + order.customer)
+      for (const recipient of ['buyer:' + order.customer, 'dash:' + shop.id])
+        await notify(db, recipient, order.id, 'refunded')
+      action = 'refund'
+      reason = id + ' · ' + order.id
+    }
   } else {
     check(
       route === 'POST /api/admin/shop' && ['revoke', 'pause', 'resume'].includes(b.action),
